@@ -4,7 +4,7 @@ Knowledge Minder is an educational Smart Knowledge Base Assistant developed as a
 
 ## Project status
 
-The repository provides the local backend development environment. The first application milestone will add a backend health endpoint, document creation and retrieval, PostgreSQL storage with SQL migrations, and automated application checks. AI answers and documentation analysis are planned for later milestones.
+The repository provides a FastAPI backend with a liveness endpoint and automated application checks. Document creation and retrieval, PostgreSQL storage, and SQL migrations are planned for the rest of the first milestone. AI answers and documentation analysis are planned for later milestones.
 
 ## Selected technology stack
 
@@ -46,18 +46,23 @@ Select `backend/.venv/Scripts/python.exe` as the PyCharm project interpreter. Re
 & .\backend\.venv\Scripts\python.exe -m uvicorn --version
 ```
 
-Check FastAPI TestClient in isolation with the built-in OpenAPI route on a temporary app.
+## Run and verify the backend
+
+From `backend/`, start the application in PowerShell.
 
 ```powershell
-@'
-import httpx2
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+& .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
 
-with TestClient(FastAPI()) as client:
-    assert isinstance(client, httpx2.Client)
-    assert client.get("/openapi.json").status_code == 200
-'@ | & .\backend\.venv\Scripts\python.exe -
+`GET http://127.0.0.1:8000/health` returns HTTP 200 with `{"status": "ok"}`. Open Swagger UI at `http://127.0.0.1:8000/docs` or retrieve the OpenAPI document at `http://127.0.0.1:8000/openapi.json`. Swagger UI loads its browser assets from a CDN. Stop the server with `Ctrl+C`.
+
+Run the automated checks from `backend/`. The application and its tests run without PostgreSQL or a local `.env` file.
+
+```powershell
+& .\.venv\Scripts\python.exe -m pytest tests
+& .\.venv\Scripts\python.exe -m ruff check app tests
+& .\.venv\Scripts\python.exe -m ruff format --check app tests
+& .\.venv\Scripts\python.exe -m mypy app tests
 ```
 
 ## Local PostgreSQL
