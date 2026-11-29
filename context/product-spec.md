@@ -1,6 +1,6 @@
 # Knowledge Minder product specification
 
-Knowledge Minder helps users maintain a knowledge base, find answers supported by its documents, and identify material that may need review. The project is currently at the documentation stage.
+Knowledge Minder helps users maintain a knowledge base, find answers supported by its documents, and identify material that may need review. The repository provides the local backend development environment for the initial application milestone.
 
 ## Product requirements
 
@@ -17,9 +17,13 @@ Knowledge Minder helps users maintain a knowledge base, find answers supported b
 
 AI answers and citations, detection of outdated or contradictory documentation, and vector search are outside the initial milestone. Detailed document schemas, HTTP API contracts, and frontend screens will be scoped in subsequent implementation tasks.
 
+## Backend development infrastructure
+
+- Use CPython 3.14.10 with uv. The backend declares dependencies in [`pyproject.toml`](../backend/pyproject.toml) and resolves them in [`uv.lock`](../backend/uv.lock). FastAPI TestClient uses httpx2.
+- Run PostgreSQL 17.12 locally through Docker Compose with a named data volume and a loopback-only published port. Local configuration uses environment variables, and future application configuration will use Pydantic Settings.
+- The [README](../README.md) describes setup and infrastructure verification.
+
 ## Open technical decisions
 
-- PostgreSQL deployment method.
-- Dependency versions.
 - LLM provider.
 - Vector search implementation.
