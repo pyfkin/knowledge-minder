@@ -64,12 +64,13 @@ Check `GET http://127.0.0.1:8000/health` for HTTP 200 and `{"status":"ok"}`. Sto
 - For backend changes, run these checks from the repository root.
 
   ```sh
-  uv run --locked --directory backend python -m pytest tests
+  uv run --locked --directory backend python -m pytest tests -m "not postgres"
   uv run --locked --directory backend python -m ruff check app tests
   uv run --locked --directory backend python -m ruff format --check app tests
   uv run --locked --directory backend python -m mypy app tests
   ```
 
+- For PostgreSQL integration tests, follow the [isolated test procedure](README.md#postgresql-integration-tests).
 - For changes affecting the local PostgreSQL service, follow the connectivity and restart verification in [README.md](README.md#connectivity-and-restart-verification).
 - For frontend changes, use Vitest with React Testing Library for tests, ESLint for linting, and the TypeScript compiler for type checking once configured. Run the Vite build when relevant.
 - For documentation changes, check relative links and verify that statements about available features and commands match the repository. Report the results of actual checks and identify any relevant checks that could not run.

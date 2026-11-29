@@ -23,3 +23,7 @@ target-version = "py314"
 
 [tool.mypy]
 python_version = "3.14"
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+markers = ["postgres: requires an explicitly configured disposable PostgreSQL instance"]
