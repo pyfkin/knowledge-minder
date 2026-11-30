@@ -40,7 +40,15 @@ Add directories and files incrementally as implementation tasks need them. This 
 - Keep the first implementation within the initial milestone described in the product specification. Leave detailed document schemas and HTTP contracts to the implementation tasks that introduce them.
 
 ## Verification
+- For backend changes, run the following verification commands from `backend/` using PowerShell:
 
-- For backend changes, use pytest with FastAPI TestClient for HTTP endpoint coverage, Ruff for linting and formatting checks, and mypy for type checking once the project configures those tools.
+  ```powershell
+  & .\.venv\Scripts\python.exe -m pytest tests
+  & .\.venv\Scripts\python.exe -m ruff check app tests
+  & .\.venv\Scripts\python.exe -m ruff format --check app tests
+  & .\.venv\Scripts\python.exe -m mypy app tests
+  ```
+
+- For changes affecting PostgreSQL, run the integration tests as documented in [README.md](README.md).
 - For frontend changes, use Vitest with React Testing Library for tests, ESLint for linting, and the TypeScript compiler for type checking once configured. Run the Vite build when relevant.
 - For documentation changes, check relative links and verify that statements about available features and commands match the repository. Report the results of actual checks and identify any relevant checks that could not run.
