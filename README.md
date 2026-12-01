@@ -2,9 +2,25 @@
 
 Knowledge Minder is an educational Smart Knowledge Base Assistant developed as a capstone project for the Coders / Edge of Tomorrow AI-assisted software development course. The product will help users manage knowledge base documents, get answers grounded in those documents with source citations, and identify potentially outdated or contradictory documentation.
 
+**Course track** — Track 1 — AI-First Web Service / SaaS Backend.
+
+Knowledge base documents can become outdated or contradict one another. When answers lack clear references, users struggle to verify them against the source documents.
+
 ## Project status
 
-The repository provides a FastAPI backend with a liveness endpoint and automated application checks. Document creation and retrieval, PostgreSQL storage, and SQL migrations are planned for the rest of the first milestone. AI answers and documentation analysis are planned for later milestones.
+The repository provides a FastAPI backend with a liveness endpoint, automated application checks, and Docker Compose configuration for local PostgreSQL. Document creation and retrieval, application persistence in PostgreSQL, and SQL migrations are planned.
+
+## Five-week course roadmap
+
+The roadmap describes planned course milestones. W1–W2 cover the engineering foundation and document management. W3–W5 add AI capabilities and prepare the service for production.
+
+| Week | Planned scope |
+| --- | --- |
+| W1 | Project foundation, agent configuration, FastAPI, PostgreSQL, SQL migrations, and a basic document API |
+| W2 | Document management, Test-First development, property-based and integration testing, API contracts, and architecture and security review |
+| W3 | LLM integration, structured outputs, streaming, hybrid RAG, and source citations |
+| W4 | Agent workflows, MCP integration, document analysis, and AI evaluations |
+| W5 | Production readiness, observability, cost and latency management, fallbacks, guardrails, and portfolio preparation |
 
 ## Selected technology stack
 
@@ -18,54 +34,47 @@ The repository provides a FastAPI backend with a liveness endpoint and automated
 
 See the [product specification](context/product-spec.md) for functional requirements, milestone scope, and open technical decisions.
 
-## Backend setup on Windows
+## Backend setup
 
-Install uv 0.13.10 and run Docker Desktop with the `desktop-linux` context. The setup uses Docker Engine 29.9.3 and Docker Compose 5.7.1.
+Install uv 0.13.10 and run the following commands from the repository root.
 
-Run these PowerShell commands from the repository root.
-
-```powershell
+```sh
 uv python install 3.14.10
-uv --no-python-downloads python find --managed-python 3.14.10
-Push-Location backend
-try {
-    uv --no-python-downloads sync --locked --managed-python --python 3.14.10
-    if ($LASTEXITCODE -ne 0) { throw 'Backend dependency sync failed' }
-    & .\.venv\Scripts\python.exe -c 'import sys; print(sys.executable); print(sys.version.split()[0])'
-} finally {
-    Pop-Location
-}
+uv sync --locked --directory backend
 ```
 
-Select `backend/.venv/Scripts/python.exe` as the PyCharm project interpreter. Repeat the locked sync after pulling dependency changes. Plain `python` on the system `PATH` may select a different interpreter.
+On Windows, select `backend/.venv/Scripts/python.exe` as the PyCharm project interpreter. Repeat the locked sync after pulling dependency changes. Plain `python` on the system `PATH` may select a different interpreter.
 
-```powershell
-& .\backend\.venv\Scripts\python.exe -m pytest --version
-& .\backend\.venv\Scripts\python.exe -m ruff --version
-& .\backend\.venv\Scripts\python.exe -m mypy --version
-& .\backend\.venv\Scripts\python.exe -m uvicorn --version
+```sh
+uv run --locked --directory backend python --version
+uv run --locked --directory backend python -m pytest --version
+uv run --locked --directory backend python -m ruff --version
+uv run --locked --directory backend python -m mypy --version
+uv run --locked --directory backend python -m uvicorn --version
 ```
 
 ## Run and verify the backend
 
-From `backend/`, start the application in PowerShell.
+From the repository root, start the application.
 
-```powershell
-& .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```sh
+uv run --locked --directory backend python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 `GET http://127.0.0.1:8000/health` returns HTTP 200 with `{"status": "ok"}`. Open Swagger UI at `http://127.0.0.1:8000/docs` or retrieve the OpenAPI document at `http://127.0.0.1:8000/openapi.json`. Swagger UI loads its browser assets from a CDN. Stop the server with `Ctrl+C`.
 
-Run the automated checks from `backend/`. The application and its tests run without PostgreSQL or a local `.env` file.
+Run the automated checks from the repository root. The application and its tests run without PostgreSQL or a local `.env` file.
 
-```powershell
-& .\.venv\Scripts\python.exe -m pytest tests
-& .\.venv\Scripts\python.exe -m ruff check app tests
-& .\.venv\Scripts\python.exe -m ruff format --check app tests
-& .\.venv\Scripts\python.exe -m mypy app tests
+```sh
+uv run --locked --directory backend python -m pytest tests
+uv run --locked --directory backend python -m ruff check app tests
+uv run --locked --directory backend python -m ruff format --check app tests
+uv run --locked --directory backend python -m mypy app tests
 ```
 
 ## Local PostgreSQL
+
+On Windows, run Docker Desktop with the `desktop-linux` context. The setup uses Docker Engine 29.9.3 and Docker Compose 5.7.1.
 
 From the repository root, copy [`.env.example`](.env.example) to `.env` on first setup and replace `POSTGRES_PASSWORD` with a local password. The optional `POSTGRES_PORT` defaults to `5432`. Set it to a free port if the default is in use.
 
