@@ -2,8 +2,8 @@ import asyncio
 import os
 import subprocess
 import sys
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from secrets import token_hex
@@ -20,46 +20,7 @@ pytestmark = pytest.mark.postgres
 TEST_DATABASE = "knowledge_minder_test"
 
 
-@pytest.fixture
-def postgres_dsn() -> str:
-    dsn = os.environ.get("KM_TEST_POSTGRES_DSN")
-    if not dsn:
-        pytest.skip("Set KM_TEST_POSTGRES_DSN for the disposable PostgreSQL instance.")
-
-    try:
-        url = urlsplit(dsn)
-        if (
-            url.scheme == "postgresql"
-            and url.hostname == "127.0.0.1"
-            and url.port
-            and url.username
-            and url.password
-            and url.path == f"/{TEST_DATABASE}"
-            and not url.query
-            and not url.fragment
-        ):
-            return dsn
-    except ValueError:
-        pass
-    pytest.fail(
-        "Expected a complete loopback DSN for knowledge_minder_test.", pytrace=False
-    )
-
-
-@asynccontextmanager
-async def connect_to_test_database(dsn: str) -> AsyncIterator[asyncpg.Connection]:
-    try:
-        connection = await asyncpg.connect(dsn, timeout=10)
-    except asyncpg.PostgresError, asyncpg.InterfaceError, OSError, ValueError:
-        pytest.fail(
-            "Could not connect to the disposable PostgreSQL instance.", pytrace=False
-        )
-    try:
-        database = await connection.fetchval("SELECT current_database()")
-        assert database == TEST_DATABASE
-        yield connection
-    finally:
-        await connection.close(timeout=10)
+type TestConnection = Callable[[str], AbstractAsyncContextManager[asyncpg.Connection]]
 
 
 @asynccontextmanager
@@ -81,7 +42,7 @@ async def applied_versions(connection: asyncpg.Connection) -> list[str]:
 
 
 def test_initial_migration_creates_documents_and_is_safe_to_rerun(
-    postgres_dsn: str, tmp_path: Path
+    postgres_dsn: str, tmp_path: Path, connect_to_test_database: TestConnection
 ) -> None:
     initial_migration = "0001_create_documents.sql"
     copyfile(MIGRATIONS_DIR / initial_migration, tmp_path / initial_migration)
@@ -141,7 +102,10 @@ def test_initial_migration_creates_documents_and_is_safe_to_rerun(
     ids=["migration-sql", "version-registration"],
 )
 def test_order_rollback_and_retry(
-    postgres_dsn: str, tmp_path: Path, failure_sql: str
+    postgres_dsn: str,
+    tmp_path: Path,
+    failure_sql: str,
+    connect_to_test_database: TestConnection,
 ) -> None:
     (tmp_path / "0003_add_third.sql").write_text(
         "CREATE TABLE third_step (id int);", encoding="utf-8"
@@ -189,7 +153,9 @@ def test_order_rollback_and_retry(
     asyncio.run(verify())
 
 
-def test_migration_cli_against_disposable_postgres(postgres_dsn: str) -> None:
+def test_migration_cli_against_disposable_postgres(
+    postgres_dsn: str, connect_to_test_database: TestConnection
+) -> None:
     expected_versions = sorted(path.stem for path in MIGRATIONS_DIR.glob("*.sql"))
 
     async def verify() -> None:

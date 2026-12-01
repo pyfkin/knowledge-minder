@@ -8,7 +8,7 @@ Knowledge base documents can become outdated or contradict one another. When ans
 
 ## Project status
 
-The repository provides a FastAPI backend with a liveness endpoint, automated application checks, and Docker Compose configuration for local PostgreSQL. The SQL migration command creates the initial `documents` schema, and PostgreSQL integration tests exercise the migration workflow. Document creation and retrieval through the API, including persistence in PostgreSQL, remain planned for the first milestone. AI answers and documentation analysis are planned for later milestones.
+The repository provides a FastAPI backend with a liveness endpoint, document creation and retrieval backed by PostgreSQL, automated application checks, and Docker Compose configuration for local PostgreSQL. The SQL migration command creates the initial `documents` schema. PostgreSQL integration tests cover the migration workflow and document persistence. AI answers and documentation analysis are planned for later milestones.
 
 ## Five-week course roadmap
 
@@ -62,6 +62,13 @@ uv run --locked --directory backend python -m uvicorn app.main:app --host 127.0.
 ```
 
 `GET http://127.0.0.1:8000/health` returns HTTP 200 with `{"status": "ok"}`. Open Swagger UI at `http://127.0.0.1:8000/docs` or retrieve the OpenAPI document at `http://127.0.0.1:8000/openapi.json`. Swagger UI loads its browser assets from a CDN. Stop the server with `Ctrl+C`.
+
+To use the document API, start [local PostgreSQL](#local-postgresql) and [apply the SQL migrations](#apply-sql-migrations).
+
+- Send `POST /api/v1/documents` with a JSON body such as `{"title":"Project notes","content":"Review the release checklist."}`. The server returns HTTP 201 with the persisted document, including its UUID and timestamps.
+- Send `GET /api/v1/documents/{id}` with that UUID to retrieve the stored document. The server returns HTTP 404 when the UUID has no matching document.
+
+See the [document API specification](context/specs/01-core-module.md) for field rules and response codes.
 
 Run the database-independent checks from the repository root. The liveness endpoint and these checks can run without PostgreSQL or a local `.env` file.
 
