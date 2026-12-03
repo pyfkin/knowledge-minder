@@ -45,6 +45,7 @@ Add directories and files incrementally as implementation tasks need them. This 
 - Do not execute destructive commands without explicit approval, including `git push --force`, `git reset --hard`, `rm -rf`, `docker compose down -v`, and `DROP DATABASE`.
 - Do not push directly to `main` or merge pull requests without review.
 - Do not bypass or disable tests, linting, or type checking.
+- Do not use Defensive Masking or silent exception handlers.
 - Do not make real network or LLM calls in unit tests.
 
 ## Backend setup and run
@@ -64,7 +65,7 @@ Check `GET http://127.0.0.1:8000/health` for HTTP 200 and `{"status":"ok"}`. Sto
 - For backend changes, run these checks from the repository root.
 
   ```sh
-  uv run --locked --directory backend python -m pytest tests -m "not postgres"
+  uv run --locked --directory backend python -m pytest tests -m "not postgres" --hypothesis-show-statistics
   uv run --locked --directory backend python -m ruff check app tests
   uv run --locked --directory backend python -m ruff format --check app tests
   uv run --locked --directory backend python -m mypy app tests
