@@ -8,7 +8,7 @@ Knowledge base documents can become outdated or contradict one another. When ans
 
 ## Project status
 
-The repository provides a FastAPI backend with a liveness endpoint, automated application checks, and Docker Compose configuration for local PostgreSQL. Document creation and retrieval, application persistence in PostgreSQL, and SQL migrations are planned.
+The repository provides a FastAPI backend with a liveness endpoint, document creation and retrieval backed by PostgreSQL, automated application checks, and Docker Compose configuration for local PostgreSQL. The SQL migration command creates the initial `documents` schema. PostgreSQL integration tests cover the migration workflow and document persistence. AI answers and documentation analysis are planned for later milestones.
 
 ## Five-week course roadmap
 
@@ -63,10 +63,17 @@ uv run --locked --directory backend python -m uvicorn app.main:app --host 127.0.
 
 `GET http://127.0.0.1:8000/health` returns HTTP 200 with `{"status": "ok"}`. Open Swagger UI at `http://127.0.0.1:8000/docs` or retrieve the OpenAPI document at `http://127.0.0.1:8000/openapi.json`. Swagger UI loads its browser assets from a CDN. Stop the server with `Ctrl+C`.
 
-Run the automated checks from the repository root. The application and its tests run without PostgreSQL or a local `.env` file.
+To use the document API, start [local PostgreSQL](#local-postgresql) and [apply the SQL migrations](#apply-sql-migrations).
+
+- Send `POST /api/v1/documents` with a JSON body such as `{"title":"Project notes","content":"Review the release checklist."}`. The server returns HTTP 201 with the persisted document, including its UUID and timestamps.
+- Send `GET /api/v1/documents/{id}` with that UUID to retrieve the stored document. The server returns HTTP 404 when the UUID has no matching document.
+
+See the [document API specification](context/specs/01-core-module.md) for field rules and response codes.
+
+Run the database-independent checks from the repository root. The liveness endpoint and these checks can run without PostgreSQL or a local `.env` file.
 
 ```sh
-uv run --locked --directory backend python -m pytest tests
+uv run --locked --directory backend python -m pytest tests -m "not postgres"
 uv run --locked --directory backend python -m ruff check app tests
 uv run --locked --directory backend python -m ruff format --check app tests
 uv run --locked --directory backend python -m mypy app tests
@@ -92,15 +99,97 @@ docker --context desktop-linux compose --env-file .env ps db
 
 The [Compose service](compose.yaml) publishes PostgreSQL on `127.0.0.1` and stores data in the `postgres-data` named volume. To stop the service and retain its data, run `docker --context desktop-linux compose --env-file .env stop db`. Use the `up` command above to start it again. The image uses `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` when initializing an empty volume. Existing database roles and passwords are managed inside PostgreSQL.
 
+### Apply SQL migrations
+
+With the intended local PostgreSQL instance running, run the migration command from the repository root.
+
+```powershell
+uv run --locked --directory backend python -m app.database.migrate
+```
+
+The command uses `127.0.0.1` and loads settings from the repository root `.env`. Process environment variables take precedence. `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` are required. `POSTGRES_PORT` accepts integers from `1` to `65535` and defaults to `5432` when unset or empty. The PostgreSQL role needs permission to create and modify objects in the target schema. FastAPI starts independently of the migration command.
+
+Keep migrations in [`backend/migrations/`](backend/migrations/) and name them with increasing zero-padded prefixes, such as `0001_create_documents.sql`. The command runs pending files in filename order and records each filename stem and its application timestamp in `schema_migrations`. Each file and its version record commit together. If a migration fails, the command exits with a nonzero status, rolls back the current file and leaves earlier successful files applied. A connection close failure after migration execution completes also produces a nonzero exit status. Committed migrations remain applied in either case. Sequential reruns skip recorded versions.
+
+Run only one migration process at a time. Keep applied files immutable and add a new SQL file for each subsequent change. The runner tracks filenames without checksums and supports forward migrations only. Use transactional SQL and leave transaction boundaries to the runner. Schema objects use the connection role's search path. The initial `documents` migration sets `created_at` and `updated_at` on insertion. Future updates must set `updated_at` explicitly.
+
+### PostgreSQL integration tests
+
+Run the following PowerShell block from the repository root with Docker Desktop running. It creates a disposable PostgreSQL 17.12 container with an ephemeral loopback port and in-memory storage. The tests require an explicit `KM_TEST_POSTGRES_DSN` and verify the database name is `knowledge_minder_test` before creating schemas. These checks do not establish that the PostgreSQL instance is disposable. Use only an instance provisioned for this test run. The temporary administrator creates a separate role for the CLI test. The block stops only its own container, which Docker removes automatically. The unique pytest temporary directory (`$testScratch`) is retained for diagnostics.
+
+```powershell
+$testContainer = 'knowledge-minder-test-' + [guid]::NewGuid().ToString('N')
+$testPassword = [guid]::NewGuid().ToString('N')
+$previousPassword = $env:POSTGRES_PASSWORD
+$previousDsn = $env:KM_TEST_POSTGRES_DSN
+$testScratch = Join-Path ([System.IO.Path]::GetTempPath()) $testContainer
+if (Test-Path -LiteralPath $testScratch) { throw 'Test directory already exists' }
+$created = $false
+$failed = $false
+try {
+    try {
+        $env:POSTGRES_PASSWORD = $testPassword
+        docker --context desktop-linux run --detach --rm --name $testContainer `
+            --publish 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data `
+            --env POSTGRES_DB=knowledge_minder_test --env POSTGRES_PASSWORD postgres:17.12-bookworm
+        if ($LASTEXITCODE -ne 0) { throw 'Could not start test PostgreSQL' }
+        $created = $true
+    } finally {
+        $env:POSTGRES_PASSWORD = $previousPassword
+    }
+
+    $ready = $false
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        & {
+            $ErrorActionPreference = 'Stop'
+            $PSNativeCommandUseErrorActionPreference = $false
+            docker --context desktop-linux exec $testContainer pg_isready -q `
+                -h 127.0.0.1 -U postgres -d knowledge_minder_test
+        }
+        if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+        if ($LASTEXITCODE -notin 1, 2) { throw "pg_isready failed with exit code $LASTEXITCODE" }
+        Start-Sleep -Seconds 1
+    }
+    if (-not $ready) { throw 'Test PostgreSQL did not become ready' }
+
+    $binding = docker --context desktop-linux port $testContainer 5432/tcp
+    if ($LASTEXITCODE -ne 0 -or $binding -notmatch '^127\.0\.0\.1:(\d+)$') {
+        throw 'Test PostgreSQL port is not published on loopback'
+    }
+    $testPort = $Matches[1]
+    $env:KM_TEST_POSTGRES_DSN = "postgresql://postgres:${testPassword}@127.0.0.1:$testPort/knowledge_minder_test"
+    uv run --locked --directory backend python -m pytest tests -m postgres --basetemp $testScratch -p no:cacheprovider
+    if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL integration tests failed' }
+} catch {
+    $failed = $true
+    throw
+} finally {
+    $env:KM_TEST_POSTGRES_DSN = $previousDsn
+    if ($created) {
+        try {
+            docker --context desktop-linux stop $testContainer
+            if (-not $? -or $LASTEXITCODE -ne 0) { throw "docker stop failed with exit code $LASTEXITCODE" }
+        } catch {
+            Write-Warning -WarningAction Continue "Could not stop test container ${testContainer}: $_"
+            if (-not $failed) { throw }
+        }
+    }
+}
+```
+
+With no `KM_TEST_POSTGRES_DSN`, the integration tests are skipped. The standard [backend checks](#run-and-verify-the-backend) select the database-independent tests. The installed `asyncpg` release has no PEP 561 typing marker, so mypy checks the surrounding application and test code with a local `import-untyped` exception on each `asyncpg` import.
+
 ### Connectivity and restart verification
 
 Run this from the repository root while the development database is running. It runs `SELECT 1`, writes a row to a uniquely named disposable table, restarts `db`, and checks that the row survives. The script drops that table and verifies its removal.
 
 ```powershell
+$envFile = (Resolve-Path -LiteralPath .env).Path
 @'
 import asyncio
 from contextlib import asynccontextmanager
 import os
+from pathlib import Path
 import subprocess
 from uuid import uuid4
 
@@ -125,6 +214,7 @@ async def database():
 
 async def verify():
     table = f"km002_probe_{uuid4().hex}"
+    repo_root = Path.cwd().parent
     compose = ["docker", "--context", "desktop-linux", "compose", "--env-file", ".env"]
     async with database() as connection:
         assert await connection.fetchval("SELECT 1") == 1
@@ -135,8 +225,8 @@ async def verify():
         print(f"Created verification table {table}", flush=True)
 
     try:
-        subprocess.run([*compose, "restart", "db"], check=True)
-        subprocess.run([*compose, "up", "--detach", "--wait", "--wait-timeout", "60", "db"], check=True)
+        subprocess.run([*compose, "restart", "db"], cwd=repo_root, check=True)
+        subprocess.run([*compose, "up", "--detach", "--wait", "--wait-timeout", "60", "db"], cwd=repo_root, check=True)
         async with database() as connection:
             assert await connection.fetchval(f"SELECT value FROM {table}") == 1
         print("The row survived the restart", flush=True)
@@ -148,5 +238,5 @@ async def verify():
 
 
 asyncio.run(verify())
-'@ | uv --no-python-downloads run --project backend --locked --env-file .env python -
+'@ | uv run --locked --directory backend --env-file "$envFile" python -
 ```
