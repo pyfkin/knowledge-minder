@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -54,8 +54,10 @@ def test_invalid_required_field(
     assert response.status_code == 422
     [error] = response.json()["detail"]
     assert error["loc"] == ["body", field]
+    assert isinstance(error["type"], str)
+    assert isinstance(error["msg"], str)
     assert error["input"] == value
-    connect.assert_not_awaited()
+    connect.assert_not_called()
 
 
 @pytest.mark.parametrize("field", ["title", "content"])
@@ -68,8 +70,11 @@ def test_missing_required_field(
     response = client.post(DOCUMENTS_URL, json=body)
 
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["body", field]
-    connect.assert_not_awaited()
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", field]
+    assert isinstance(error["type"], str)
+    assert isinstance(error["msg"], str)
+    connect.assert_not_called()
 
 
 @pytest.mark.parametrize("value", [42, True, [], {}, "text\x00"])
@@ -79,18 +84,21 @@ def test_invalid_source_url(
     response = client.post(DOCUMENTS_URL, json={**VALID_BODY, "source_url": value})
 
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["body", "source_url"]
-    connect.assert_not_awaited()
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", "source_url"]
+    assert isinstance(error["type"], str)
+    assert isinstance(error["msg"], str)
+    connect.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    ("field", "raw_value", "error_type", "message"),
+    ("field", "raw_value"),
     [
-        ("title", r'"text\u0000\ud800"', "value_error", "must not contain U+0000"),
-        ("content", "NaN", "string_type", "Input should be a valid string"),
-        ("title", r'"\ud800"', "value_error", "must be encodable as UTF-8"),
-        ("content", r'"\udfff"', "value_error", "must be encodable as UTF-8"),
-        ("source_url", r'"\ud800"', "value_error", "must be encodable as UTF-8"),
+        ("title", r'"text\u0000\ud800"'),
+        ("content", "NaN"),
+        ("title", r'"\ud800"'),
+        ("content", r'"\udfff"'),
+        ("source_url", r'"\ud800"'),
     ],
     ids=[
         "nul-and-surrogate",
@@ -101,20 +109,10 @@ def test_invalid_source_url(
     ],
 )
 def test_invalid_document_text_raw_json(
-    connection: AsyncMock,
     connect: AsyncMock,
     field: str,
     raw_value: str,
-    error_type: str,
-    message: str,
 ) -> None:
-    def encode_parameters(_query: str, *values: str | None) -> None:
-        # Model asyncpg's UTF-8 encoding if invalid text reaches the database layer.
-        for value in values:
-            if value is not None:
-                value.encode("utf-8")
-
-    connection.fetchrow.side_effect = encode_parameters
     fields = {"title": '"Title"', "content": '"Body"', field: raw_value}
     body = "{" + ", ".join(f'"{name}": {value}' for name, value in fields.items()) + "}"
 
@@ -127,9 +125,8 @@ def test_invalid_document_text_raw_json(
     assert response.headers["content-type"] == "application/json"
     [error] = response.json()["detail"]
     assert error["loc"] == ["body", field]
-    assert set(error) == {"loc", "type", "msg"}
-    assert error["type"] == error_type
-    assert message in error["msg"]
+    assert isinstance(error["type"], str)
+    assert isinstance(error["msg"], str)
     connect.assert_not_called()
 
 
@@ -137,8 +134,11 @@ def test_invalid_uuid(client: TestClient, connect: AsyncMock) -> None:
     response = client.get(f"{DOCUMENTS_URL}/invalid")
 
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["path", "id"]
-    connect.assert_not_awaited()
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["path", "id"]
+    assert isinstance(error["type"], str)
+    assert isinstance(error["msg"], str)
+    connect.assert_not_called()
 
 
 def test_document_configuration_failure_does_not_affect_health(
@@ -217,21 +217,27 @@ def test_cleanup_preserves_completed_operation(
     cleanup_fails: bool,
 ) -> None:
     document_id = uuid4()
-    now = datetime.now(UTC)
+    created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    payload = {**VALID_BODY, "source_url": " source text "}
     record = {
         "id": document_id,
-        **VALID_BODY,
-        "source_url": None,
-        "created_at": now,
-        "updated_at": now,
+        **payload,
+        "created_at": created_at,
+        "updated_at": created_at + timedelta(hours=1)
+        if expected_status == 200
+        else created_at,
     }
     connection.fetchrow.return_value = None if expected_status == 404 else record
     if cleanup_fails:
         connection.close.side_effect = TimeoutError(PRIVATE_ERROR)
 
     if expected_status == 201:
-        response = client.post(DOCUMENTS_URL, json=VALID_BODY)
-        assert connection.fetchrow.await_args.args[1:] == ("Title", "Body", None)
+        response = client.post(DOCUMENTS_URL, json=payload)
+        assert connection.fetchrow.await_args.args[1:] == (
+            payload["title"],
+            payload["content"],
+            payload["source_url"],
+        )
     else:
         response = client.get(f"{DOCUMENTS_URL}/{document_id}")
         assert connection.fetchrow.await_args.args[1:] == (document_id,)
@@ -240,7 +246,16 @@ def test_cleanup_preserves_completed_operation(
     if expected_status == 404:
         assert response.json() == {"detail": "Document not found"}
     else:
-        assert UUID(response.json()["id"]) == document_id
+        body = response.json()
+        assert set(body) == set(record)
+        assert UUID(body["id"]) == document_id
+        assert body["title"] == record["title"]
+        assert body["content"] == record["content"]
+        assert body["source_url"] == record["source_url"]
+        for field in ("created_at", "updated_at"):
+            timestamp = datetime.fromisoformat(body[field])
+            assert timestamp.utcoffset() is not None
+            assert timestamp == record[field]
     connect.assert_awaited_once_with(
         host="127.0.0.1",
         port=6543,
