@@ -16,6 +16,7 @@ Add directories and files incrementally as implementation tasks need them. This 
 │   │   ├── main.py
 │   │   ├── core/
 │   │   │   └── config.py
+│   │   ├── domain/
 │   │   ├── routers/
 │   │   ├── services/
 │   │   ├── schemas/
@@ -35,6 +36,7 @@ Add directories and files incrementally as implementation tasks need them. This 
 ## Architecture conventions
 
 - Use `backend/app/main.py` as the FastAPI application entry point. Keep HTTP handling in routers, request and response models in Pydantic schemas, and application logic in services.
+- Keep document text rules and the provider-independent AI port in `backend/app/domain/`, isolated from HTTP, configuration, and persistence. See the [architecture overview](docs/architecture/overview.md).
 - Keep PostgreSQL access through `asyncpg` in `backend/app/database/`, separate from HTTP handling. Place schema changes in SQL migrations under `backend/migrations/`.
 - Define backend configuration in `backend/app/core/config.py`. When adding `.env.example`, use placeholders for values that developers supply locally.
 - Keep the first implementation within the initial milestone described in the product specification. Leave detailed document schemas and HTTP contracts to the implementation tasks that introduce them.
@@ -69,6 +71,7 @@ Check `GET http://127.0.0.1:8000/health` for HTTP 200 and `{"status":"ok"}`. Sto
   uv run --locked --directory backend python -m ruff check app tests
   uv run --locked --directory backend python -m ruff format --check app tests
   uv run --locked --directory backend python -m mypy app tests
+  uv run --locked --directory backend lint-imports --no-cache
   ```
 
 - For PostgreSQL integration tests, follow the [isolated test procedure](README.md#postgresql-integration-tests).

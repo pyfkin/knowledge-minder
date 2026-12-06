@@ -29,10 +29,10 @@ The roadmap describes planned course milestones. W1–W2 cover the engineering f
 | Frontend | React, TypeScript, Ant Design, Vite |
 | Backend | CPython 3.14.10, uv, FastAPI, Pydantic, Pydantic Settings, Uvicorn |
 | Database | PostgreSQL 17.12, Docker Compose, asyncpg, SQL migrations |
-| Backend verification | pytest, FastAPI TestClient with httpx2, Ruff, mypy |
+| Backend verification | pytest, FastAPI TestClient with httpx2, Ruff, mypy, Import Linter |
 | Frontend verification | Vitest, React Testing Library, ESLint, TypeScript compiler |
 
-See the [product specification](context/product-spec.md) for functional requirements, milestone scope, and open technical decisions.
+See the [product specification](context/product-spec.md) for functional requirements, milestone scope, and open technical decisions. The [architecture overview](docs/architecture/overview.md) describes the current backend and planned integrations.
 
 ## Backend setup
 
@@ -77,6 +77,7 @@ uv run --locked --directory backend python -m pytest tests -m "not postgres"
 uv run --locked --directory backend python -m ruff check app tests
 uv run --locked --directory backend python -m ruff format --check app tests
 uv run --locked --directory backend python -m mypy app tests
+uv run --locked --directory backend lint-imports --no-cache
 ```
 
 ## Local PostgreSQL
