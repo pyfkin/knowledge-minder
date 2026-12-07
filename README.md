@@ -74,15 +74,38 @@ See the [document API specification](context/specs/01-core-module.md) for field 
 
 The backend is intended for controlled local use with synthetic data. Document access currently has no authentication or tenant isolation. See the [threat model](docs/security/threat-model.md) for trust boundaries, the settings debug disclosure risk, and remaining controls.
 
-Run the database-independent checks from the repository root. The liveness endpoint and these checks can run without PostgreSQL or a local `.env` file.
+### Local backend verification
+
+Use the existing CPython 3.14.10 backend virtual environment with its development tools installed. Run the command from the repository root. The workflow was verified on Windows with PowerShell. Linux execution remains unverified.
+
+Windows PowerShell
+
+```powershell
+& .\backend\.venv\Scripts\python.exe -I -S -B .\backend\verify.py
+```
+
+Linux
 
 ```sh
-uv run --locked --directory backend python -m pytest tests -m "not postgres"
-uv run --locked --directory backend python -m ruff check app tests
-uv run --locked --directory backend python -m ruff format --check app tests
-uv run --locked --directory backend python -m mypy app tests
-uv run --locked --directory backend lint-imports --no-cache
+./backend/.venv/bin/python -I -S -B backend/verify.py
 ```
+
+The runner executes database-independent pytest with Hypothesis statistics, Ruff lint with the configured security rules, Ruff format check, mypy, and both Import Linter contracts. All checks use the same installed backend interpreter. The runner continues after an individual check fails where safe and exits zero only when all checks and temporary cleanup succeed.
+
+The command needs no dependency synchronization, external network access, Docker, development database, or real credentials. It copies selected backend files to temporary storage outside the checkout and passes a minimal environment to the tools. Real dotenv files and inherited credentials are excluded from those inputs. OS-level file access and network restrictions require separate controls.
+
+Use the reported step, actual exit code, and available counts or rule and location to investigate failures. The runner omits raw tool output, source snippets, and exception messages. For a preparation or launch failure, check the selected interpreter, installed tools, and access to a writable temporary directory outside the checkout. Obtain approval for any dependency or environment changes under the [Dependency Approval Gate](AGENTS.md#dependency-approval-gate).
+
+### Extended verification
+
+The local command excludes the four procedures below. Report their results separately.
+
+- Run [PostgreSQL integration tests](#postgresql-integration-tests) against a disposable instance with an explicit `KM_TEST_POSTGRES_DSN`.
+- Follow the [KM-008 extended SAST procedure](context/specs/03-security-baseline-and-guardrails.md#static-analysis) for an independent Ruff security scan that bypasses configured exclusions and inline suppressions.
+- Follow the [KM-008 dependency audit procedure](context/specs/03-security-baseline-and-guardrails.md#dependency-audit) only with separate approval for advisory queries.
+- Follow the [KM-009 PR secret-pattern review](context/specs/04-verification-and-engineering-constraints.md#full-pr-secret-pattern-review) for the complete local Homework #4 change set. Review path metadata before content and report findings without matched values.
+
+On 2026-12-07, the KM-008 audit used `uv 0.13.10` with OSV for Windows x64 and CPython 3.14.10. It reported 40 audited packages against 39 expected for that target, zero reported vulnerabilities, zero reported adverse statuses, and exit 0. The exact audited dependency set and response completeness remain unverified. R-04 remains **UNRESOLVED**, and the verification limitation was explicitly accepted for this educational milestone.
 
 ## Local PostgreSQL
 
@@ -184,7 +207,7 @@ try {
 }
 ```
 
-With no `KM_TEST_POSTGRES_DSN`, the integration tests are skipped. The standard [backend checks](#run-and-verify-the-backend) select the database-independent tests. The installed `asyncpg` release has no PEP 561 typing marker, so mypy checks the surrounding application and test code with a local `import-untyped` exception on each `asyncpg` import.
+With no `KM_TEST_POSTGRES_DSN`, the integration tests are skipped. The standard [backend checks](#local-backend-verification) select the database-independent tests. The installed `asyncpg` release has no PEP 561 typing marker, so mypy checks the surrounding application and test code with a local `import-untyped` exception on each `asyncpg` import.
 
 ### Connectivity and restart verification
 
