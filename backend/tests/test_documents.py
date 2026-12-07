@@ -1,21 +1,36 @@
 import asyncio
+import json
 import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
+from starlette.types import Scope
 
 from app.core.config import DatabaseSettings
 from app.database import documents
 from app.main import app
+from app.services import documents as document_service
 
 DOCUMENTS_URL = "/api/v1/documents"
 VALID_BODY = {"title": "Title", "content": "Body"}
-PRIVATE_ERROR = "postgresql://test:private-password@127.0.0.1/test"
 CLEANUP_WARNING = "Could not close the document database connection."
+BODY_LIMIT = 1_048_576
+SYNTHETIC_INPUT_MARKER = "synthetic-document-input"
+
+
+@pytest.fixture
+def synthetic_credential() -> str:
+    return uuid4().hex
+
+
+@pytest.fixture
+def private_error(synthetic_credential: str) -> str:
+    return f"postgresql://test:{synthetic_credential}@127.0.0.1/test"
 
 
 @pytest.fixture
@@ -24,13 +39,15 @@ def connection() -> AsyncMock:
 
 
 @pytest.fixture(autouse=True)
-def connect(monkeypatch: pytest.MonkeyPatch, connection: AsyncMock) -> AsyncMock:
+def connect(
+    monkeypatch: pytest.MonkeyPatch, connection: AsyncMock, synthetic_credential: str
+) -> AsyncMock:
     mock = AsyncMock(return_value=connection)
     monkeypatch.setattr(documents.asyncpg, "connect", mock)
     monkeypatch.setenv("POSTGRES_DB", "test")
     monkeypatch.setenv("POSTGRES_PORT", "6543")
     monkeypatch.setenv("POSTGRES_USER", "test")
-    monkeypatch.setenv("POSTGRES_PASSWORD", "private-password")
+    monkeypatch.setenv("POSTGRES_PASSWORD", synthetic_credential)
     return mock
 
 
@@ -38,6 +55,128 @@ def connect(monkeypatch: pytest.MonkeyPatch, connection: AsyncMock) -> AsyncMock
 def client() -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
+
+
+def multilingual_document(size: int) -> tuple[bytes, str]:
+    content = f"{SYNTHETIC_INPUT_MARKER} Ж界🙂 "
+    prefix = b'{"title":"Title","content":"'
+    suffix = b'"}'
+    remaining = size - len(prefix) - len(suffix) - len(content.encode("utf-8"))
+    characters, padding = divmod(remaining, len("界".encode()))
+    content += "界" * characters + " " * padding
+    body = prefix + content.encode("utf-8") + suffix
+    assert len(body) == size
+    return body, content
+
+
+@pytest.mark.parametrize(
+    ("content_length", "expected_reads", "media_type", "response_body"),
+    [
+        (b"1048577", 0, b"text/plain; charset=utf-8", b"Content Too Large"),
+        (None, 2, b"application/json", b'{"detail":"Content Too Large"}'),
+        (b"12", 2, b"application/json", b'{"detail":"Content Too Large"}'),
+        (b"invalid", 2, b"application/json", b'{"detail":"Content Too Large"}'),
+    ],
+    ids=["declared-oversize", "missing-length", "understated-length", "invalid-length"],
+)
+def test_oversized_document_rejected_before_parsing(
+    connect: AsyncMock,
+    connection: AsyncMock,
+    caplog: pytest.LogCaptureFixture,
+    content_length: bytes | None,
+    expected_reads: int,
+    media_type: bytes,
+    response_body: bytes,
+) -> None:
+    body, content = multilingual_document(BODY_LIMIT + 1)
+    assert len(body.decode("utf-8")) < BODY_LIMIT
+    assert json.loads(body)["content"] == content
+
+    headers = [(b"content-type", b"application/json")]
+    if content_length is not None:
+        headers.append((b"content-length", content_length))
+    scope: Scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "path": DOCUMENTS_URL,
+        "query_string": b"",
+        "headers": headers,
+    }
+    # The third event is legal trailing JSON whitespace and must remain unread.
+    receive = AsyncMock(
+        side_effect=[{"type": "http.request", "body": body, "more_body": False}]
+        if expected_reads == 0
+        else [
+            {"type": "http.request", "body": body[:BODY_LIMIT], "more_body": True},
+            {"type": "http.request", "body": body[BODY_LIMIT:], "more_body": True},
+            {"type": "http.request", "body": b" ", "more_body": False},
+        ]
+    )
+    send = AsyncMock()
+    with (
+        patch.object(Request, "json", autospec=True, side_effect=Request.json) as parse,
+        patch.object(
+            document_service, "create_document", new_callable=AsyncMock
+        ) as create,
+        caplog.at_level(logging.DEBUG),
+    ):
+        asyncio.run(app(scope, receive, send))
+
+    parse.assert_not_called()
+    create.assert_not_called()
+    connect.assert_not_called()
+    connection.fetchrow.assert_not_called()
+    assert receive.await_count == expected_reads
+    start, body_event = (call.args[0] for call in send.await_args_list)
+    assert start["type"] == "http.response.start"
+    assert start["status"] == 413
+    assert dict(start["headers"])[b"content-type"] == media_type
+    assert body_event["type"] == "http.response.body"
+    assert body_event["body"] == response_body
+    assert SYNTHETIC_INPUT_MARKER.encode() not in body_event["body"]
+    assert SYNTHETIC_INPUT_MARKER not in caplog.text
+
+
+@pytest.mark.parametrize("size", [BODY_LIMIT - 1, BODY_LIMIT], ids=["below", "exact"])
+def test_document_body_limit_preserves_accepted_unicode(
+    client: TestClient, connect: AsyncMock, connection: AsyncMock, size: int
+) -> None:
+    body, content = multilingual_document(size)
+    now = datetime.now(UTC)
+    connection.fetchrow.return_value = {
+        "id": uuid4(),
+        "title": "Title",
+        "content": content,
+        "source_url": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    response = client.post(
+        DOCUMENTS_URL, content=body, headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 201
+    assert response.json()["content"] == content
+    connect.assert_awaited_once()
+    connection.fetchrow.assert_awaited_once()
+    assert connection.fetchrow.await_args.args[1:] == ("Title", content, None)
+    connection.close.assert_awaited_once_with(timeout=10)
+
+
+def test_malformed_json_within_body_limit(
+    client: TestClient, connect: AsyncMock, connection: AsyncMock
+) -> None:
+    response = client.post(
+        DOCUMENTS_URL, content=b'{"', headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["type"] == "json_invalid"
+    connect.assert_not_called()
+    connection.fetchrow.assert_not_called()
 
 
 @pytest.mark.parametrize("field", ["title", "content"])
@@ -159,14 +298,16 @@ def test_connect_failure_returns_safe_500(
     connect: AsyncMock,
     connection: AsyncMock,
     caplog: pytest.LogCaptureFixture,
+    private_error: str,
+    synthetic_credential: str,
 ) -> None:
-    connect.side_effect = OSError(PRIVATE_ERROR)
+    connect.side_effect = OSError(private_error)
 
     response = client.post(DOCUMENTS_URL, json=VALID_BODY)
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
-    assert "private-password" not in response.text + caplog.text
+    assert synthetic_credential not in response.text + caplog.text
     connect.assert_awaited_once()
     connection.close.assert_not_awaited()
 
@@ -176,34 +317,39 @@ def test_query_failure_returns_safe_500(
     client: TestClient,
     connection: AsyncMock,
     caplog: pytest.LogCaptureFixture,
+    private_error: str,
+    synthetic_credential: str,
     cleanup_fails: bool,
 ) -> None:
-    connection.fetchrow.side_effect = RuntimeError(PRIVATE_ERROR)
+    connection.fetchrow.side_effect = RuntimeError(private_error)
     if cleanup_fails:
-        connection.close.side_effect = OSError(PRIVATE_ERROR)
+        connection.close.side_effect = OSError(private_error)
 
     response = client.get(f"{DOCUMENTS_URL}/{uuid4()}")
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
-    assert "private-password" not in response.text + caplog.text
+    assert synthetic_credential not in response.text + caplog.text
     assert (CLEANUP_WARNING in caplog.messages) == cleanup_fails
     connection.close.assert_awaited_once_with(timeout=10)
 
 
 def test_connection_preserves_query_error_when_cleanup_fails(
-    connection: AsyncMock, caplog: pytest.LogCaptureFixture
+    connection: AsyncMock,
+    caplog: pytest.LogCaptureFixture,
+    private_error: str,
+    synthetic_credential: str,
 ) -> None:
-    query_error = RuntimeError(PRIVATE_ERROR)
+    query_error = RuntimeError(private_error)
     connection.fetchrow.side_effect = query_error
-    connection.close.side_effect = OSError(PRIVATE_ERROR)
+    connection.close.side_effect = OSError(private_error)
 
     with pytest.raises(RuntimeError) as error:
         asyncio.run(documents.select_document(DatabaseSettings(), uuid4()))
 
     assert error.value is query_error
     assert caplog.messages == [CLEANUP_WARNING]
-    assert "private-password" not in caplog.text
+    assert synthetic_credential not in caplog.text
 
 
 @pytest.mark.parametrize("expected_status", [201, 200, 404])
@@ -213,6 +359,8 @@ def test_cleanup_preserves_completed_operation(
     connect: AsyncMock,
     connection: AsyncMock,
     caplog: pytest.LogCaptureFixture,
+    private_error: str,
+    synthetic_credential: str,
     expected_status: int,
     cleanup_fails: bool,
 ) -> None:
@@ -229,7 +377,7 @@ def test_cleanup_preserves_completed_operation(
     }
     connection.fetchrow.return_value = None if expected_status == 404 else record
     if cleanup_fails:
-        connection.close.side_effect = TimeoutError(PRIVATE_ERROR)
+        connection.close.side_effect = TimeoutError(private_error)
 
     if expected_status == 201:
         response = client.post(DOCUMENTS_URL, json=payload)
@@ -261,13 +409,13 @@ def test_cleanup_preserves_completed_operation(
         port=6543,
         database="test",
         user="test",
-        password="private-password",
+        password=synthetic_credential,
         timeout=10,
     )
     connection.fetchrow.assert_awaited_once()
     connection.close.assert_awaited_once_with(timeout=10)
     assert (CLEANUP_WARNING in caplog.messages) == cleanup_fails
-    assert "private-password" not in response.text + caplog.text
+    assert synthetic_credential not in response.text + caplog.text
     if cleanup_fails:
         assert caplog.records[-1].levelno == logging.WARNING
         assert caplog.records[-1].exc_info is None

@@ -45,7 +45,27 @@ router = APIRouter(
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    responses={500: INTERNAL_ERROR},
+    max_body_size=1_048_576,
+    responses={
+        413: {
+            "description": "Content Too Large",
+            "content": {
+                "text/plain": {
+                    "schema": {"type": "string"},
+                    "example": "Content Too Large",
+                },
+                "application/json": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"detail": {"type": "string"}},
+                        "required": ["detail"],
+                    },
+                    "example": {"detail": "Content Too Large"},
+                },
+            },
+        },
+        500: INTERNAL_ERROR,
+    },
 )
 async def create_document(document: DocumentCreate) -> DocumentResponse:
     try:

@@ -70,6 +70,10 @@ To use the document API, start [local PostgreSQL](#local-postgresql) and [apply 
 
 See the [document API specification](context/specs/01-core-module.md) for field rules and response codes.
 
+`POST /api/v1/documents` accepts a complete request body of up to 1 MiB (1,048,576 bytes), including JSON syntax, escaping, whitespace, and all fields. FastAPI enforces this budget before JSON parsing. If the framework successfully parses the declared `Content-Length` and it exceeds the limit, the request is rejected before the body is read and the response is HTTP `413` with `Content Too Large` as `text/plain; charset=utf-8`. Otherwise, the limiter enforces the limit against the actual received body bytes. If that count exceeds the limit, it returns HTTP `413` with `{"detail":"Content Too Large"}` as `application/json`. Within the limit, an HTTP `422` validation response can include the caller's input. Keep request and response payloads out of client and intermediary diagnostics.
+
+The backend is intended for controlled local use with synthetic data. Document access currently has no authentication or tenant isolation. See the [threat model](docs/security/threat-model.md) for trust boundaries, the settings debug disclosure risk, and remaining controls.
+
 Run the database-independent checks from the repository root. The liveness endpoint and these checks can run without PostgreSQL or a local `.env` file.
 
 ```sh
@@ -85,6 +89,8 @@ uv run --locked --directory backend lint-imports --no-cache
 On Windows, run Docker Desktop with the `desktop-linux` context. The setup uses Docker Engine 29.9.3 and Docker Compose 5.7.1.
 
 From the repository root, copy [`.env.example`](.env.example) to `.env` on first setup and replace `POSTGRES_PASSWORD` with a local password. The optional `POSTGRES_PORT` defaults to `5432`. Set it to a free port if the default is in use.
+
+With real credentials, keep `PYDANTIC_SETTINGS_DEBUG` disabled and the `pydantic_settings` logger above `DEBUG`. If both settings-source debugging and DEBUG logging are enabled, Pydantic Settings can log credentials before password masking. This operational control depends on the deployment configuration.
 
 ```powershell
 if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }

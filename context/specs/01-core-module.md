@@ -14,7 +14,7 @@ Homework #2 introduces document creation and retrieval by UUID. Both operations 
 | `content` | string | Required. Must contain at least one non-whitespace character. |
 | `source_url` | string or `null` | Optional. Omission defaults to `null`. Empty strings are allowed. |
 
-Text in all three fields must be encodable as valid UTF-8. Reject unpaired Unicode surrogates and U+0000 with HTTP `422`. Preserve accepted text exactly, including surrounding whitespace. Apply no normalization, application-defined length limit, or URL-format validation.
+Text in all three fields must be encodable as valid UTF-8. Reject unpaired Unicode surrogates and U+0000 with HTTP `422`. Preserve accepted text exactly, including surrounding whitespace. Apply no normalization, field length limit, or URL-format validation. [KM-008](03-security-baseline-and-guardrails.md#request-body-guardrail) supersedes the original unlimited request size with a 1 MiB limit on the complete POST body.
 
 `GET /api/v1/documents/{id}` accepts a UUID path parameter and returns HTTP `200` with the stored document.
 
@@ -32,6 +32,7 @@ Both success responses use the same JSON object.
 | Status | Condition | Response |
 | --- | --- | --- |
 | `404` | A valid UUID has no matching document. | `{"detail":"Document not found"}` |
+| `413` | The framework successfully parses the declared `Content-Length` and it exceeds 1,048,576 bytes, or the received POST body exceeds that limit. | `Content Too Large` as `text/plain; charset=utf-8` for early rejection by declared length, or `{"detail":"Content Too Large"}` as `application/json` for rejection by received bytes. |
 | `422` | The request body or UUID is invalid. | FastAPI validation response with `detail` entries containing `loc`, `type`, and `msg`. Input and context may be omitted if they cannot be serialized as JSON. |
 | `500` | An unexpected server failure prevents completion of the operation. | `{"detail":"Internal server error"}` |
 
