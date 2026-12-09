@@ -32,6 +32,23 @@ def test_openapi_describes_health_response() -> None:
     assert schema["properties"]["status"]["const"] == "ok"
 
 
+def test_openapi_describes_both_document_body_limit_responses() -> None:
+    with TestClient(app) as client:
+        response = client.get("/openapi.json")
+
+    assert response.status_code == 200
+    content = response.json()["paths"]["/api/v1/documents"]["post"]["responses"]["413"][
+        "content"
+    ]
+    assert set(content) == {"text/plain", "application/json"}
+    assert content["text/plain"]["schema"] == {"type": "string"}
+    assert content["application/json"]["schema"] == {
+        "type": "object",
+        "properties": {"detail": {"type": "string"}},
+        "required": ["detail"],
+    }
+
+
 def test_swagger_ui_points_to_openapi() -> None:
     with TestClient(app) as client:
         response = client.get("/docs")

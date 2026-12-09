@@ -14,6 +14,7 @@ dependencies = [
 dev = [
     "httpx2==2.16.2",
     "hypothesis==6.170.27",
+    "import-linter==2.17",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "ruff==0.17.6",
@@ -22,9 +23,49 @@ dev = [
 [tool.ruff]
 target-version = "py314"
 
+[tool.ruff.lint]
+extend-select = ["S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
+
 [tool.mypy]
 python_version = "3.14"
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 markers = ["postgres: requires an explicitly configured disposable PostgreSQL instance"]
+
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "domain-isolation"
+name = "Domain is isolated from application infrastructure"
+type = "forbidden"
+source_modules = ["app.domain"]
+forbidden_modules = [
+    "app.*",
+    "asyncpg",
+    "fastapi",
+    "httpx2",
+    "pydantic",
+    "pydantic_settings",
+    "starlette",
+    "uvicorn",
+]
+
+[[tool.importlinter.contracts]]
+id = "persistence-independence"
+name = "Persistence is independent of HTTP and service orchestration"
+type = "forbidden"
+source_modules = ["app.database"]
+forbidden_modules = [
+    "app.main",
+    "app.routers",
+    "app.schemas",
+    "app.services",
+    "fastapi",
+    "starlette",
+]

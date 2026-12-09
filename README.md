@@ -29,10 +29,10 @@ The roadmap describes planned course milestones. W1–W2 cover the engineering f
 | Frontend | React, TypeScript, Ant Design, Vite |
 | Backend | CPython 3.14.10, uv, FastAPI, Pydantic, Pydantic Settings, Uvicorn |
 | Database | PostgreSQL 17.12, Docker Compose, asyncpg, SQL migrations |
-| Backend verification | pytest, FastAPI TestClient with httpx2, Ruff, mypy |
+| Backend verification | pytest, FastAPI TestClient with httpx2, Ruff, mypy, Import Linter |
 | Frontend verification | Vitest, React Testing Library, ESLint, TypeScript compiler |
 
-See the [product specification](context/product-spec.md) for functional requirements, milestone scope, and open technical decisions.
+See the [product specification](context/product-spec.md) for functional requirements, milestone scope, and open technical decisions. The [architecture overview](docs/architecture/overview.md) describes the current backend and planned integrations.
 
 ## Backend setup
 
@@ -70,20 +70,50 @@ To use the document API, start [local PostgreSQL](#local-postgresql) and [apply 
 
 See the [document API specification](context/specs/01-core-module.md) for field rules and response codes.
 
-Run the database-independent checks from the repository root. The liveness endpoint and these checks can run without PostgreSQL or a local `.env` file.
+`POST /api/v1/documents` accepts a complete request body of up to 1 MiB (1,048,576 bytes), including JSON syntax, escaping, whitespace, and all fields. FastAPI enforces this budget before JSON parsing. If the framework successfully parses the declared `Content-Length` and it exceeds the limit, the request is rejected before the body is read and the response is HTTP `413` with `Content Too Large` as `text/plain; charset=utf-8`. Otherwise, the limiter enforces the limit against the actual received body bytes. If that count exceeds the limit, it returns HTTP `413` with `{"detail":"Content Too Large"}` as `application/json`. Within the limit, an HTTP `422` validation response can include the caller's input. Keep request and response payloads out of client and intermediary diagnostics.
+
+The backend is intended for controlled local use with synthetic data. Document access currently has no authentication or tenant isolation. See the [threat model](docs/security/threat-model.md) for trust boundaries, the settings debug disclosure risk, and remaining controls.
+
+### Local backend verification
+
+Use the existing CPython 3.14.10 backend virtual environment with its development tools installed. Run the command from the repository root. The workflow was verified on Windows with PowerShell. Linux execution remains unverified.
+
+Windows PowerShell
+
+```powershell
+& .\backend\.venv\Scripts\python.exe -I -S -B .\backend\verify.py
+```
+
+Linux
 
 ```sh
-uv run --locked --directory backend python -m pytest tests -m "not postgres"
-uv run --locked --directory backend python -m ruff check app tests
-uv run --locked --directory backend python -m ruff format --check app tests
-uv run --locked --directory backend python -m mypy app tests
+./backend/.venv/bin/python -I -S -B backend/verify.py
 ```
+
+The runner executes database-independent pytest with Hypothesis statistics, Ruff lint with the configured security rules, Ruff format check, mypy, and both Import Linter contracts. All checks use the same installed backend interpreter. The runner continues after an individual check fails where safe and exits zero only when all checks and temporary cleanup succeed.
+
+The command needs no dependency synchronization, external network access, Docker, development database, or real credentials. It copies selected backend files to temporary storage outside the checkout and passes a minimal environment to the tools. Real dotenv files and inherited credentials are excluded from those inputs. OS-level file access and network restrictions require separate controls.
+
+Use the reported step, actual exit code, and available counts or rule and location to investigate failures. The runner omits raw tool output, source snippets, and exception messages. For a preparation or launch failure, check the selected interpreter, installed tools, and access to a writable temporary directory outside the checkout. Obtain approval for any dependency or environment changes under the [Dependency Approval Gate](AGENTS.md#dependency-approval-gate).
+
+### Extended verification
+
+The local command excludes the four procedures below. Report their results separately.
+
+- Run [PostgreSQL integration tests](#postgresql-integration-tests) against a disposable instance with an explicit `KM_TEST_POSTGRES_DSN`.
+- Follow the [KM-008 extended SAST procedure](context/specs/03-security-baseline-and-guardrails.md#static-analysis) for an independent Ruff security scan that bypasses configured exclusions and inline suppressions.
+- Follow the [KM-008 dependency audit procedure](context/specs/03-security-baseline-and-guardrails.md#dependency-audit) only with separate approval for advisory queries.
+- Follow the [KM-009 PR secret-pattern review](context/specs/04-verification-and-engineering-constraints.md#full-pr-secret-pattern-review) for the complete local Homework #4 change set. Review path metadata before content and report findings without matched values.
+
+On 2026-12-07, the KM-008 audit used `uv 0.13.10` with OSV for Windows x64 and CPython 3.14.10. It reported 40 audited packages against 39 expected for that target, zero reported vulnerabilities, zero reported adverse statuses, and exit 0. The exact audited dependency set and response completeness remain unverified. R-04 remains **UNRESOLVED**, and the verification limitation was explicitly accepted for this educational milestone.
 
 ## Local PostgreSQL
 
 On Windows, run Docker Desktop with the `desktop-linux` context. The setup uses Docker Engine 29.9.3 and Docker Compose 5.7.1.
 
 From the repository root, copy [`.env.example`](.env.example) to `.env` on first setup and replace `POSTGRES_PASSWORD` with a local password. The optional `POSTGRES_PORT` defaults to `5432`. Set it to a free port if the default is in use.
+
+With real credentials, keep `PYDANTIC_SETTINGS_DEBUG` disabled and the `pydantic_settings` logger above `DEBUG`. If both settings-source debugging and DEBUG logging are enabled, Pydantic Settings can log credentials before password masking. This operational control depends on the deployment configuration.
 
 ```powershell
 if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
@@ -177,7 +207,7 @@ try {
 }
 ```
 
-With no `KM_TEST_POSTGRES_DSN`, the integration tests are skipped. The standard [backend checks](#run-and-verify-the-backend) select the database-independent tests. The installed `asyncpg` release has no PEP 561 typing marker, so mypy checks the surrounding application and test code with a local `import-untyped` exception on each `asyncpg` import.
+With no `KM_TEST_POSTGRES_DSN`, the integration tests are skipped. The standard [backend checks](#local-backend-verification) select the database-independent tests. The installed `asyncpg` release has no PEP 561 typing marker, so mypy checks the surrounding application and test code with a local `import-untyped` exception on each `asyncpg` import.
 
 ### Connectivity and restart verification
 
