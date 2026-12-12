@@ -90,6 +90,12 @@ class RequestExecutionController:
             raise AnswerDeadlineExceeded("deadline_expired")
         return remaining
 
+    def enable_planning(self) -> None:
+        self.remaining()
+        if self.attempts or self.max_attempts != 4:
+            raise ProviderBudgetExceeded("invalid_planning_transition")
+        self.max_attempts = 5
+
     def _check_attempt(self) -> None:
         self.remaining()
         if self.attempts >= self.max_attempts:

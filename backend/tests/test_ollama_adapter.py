@@ -14,6 +14,7 @@ from app.adapters.ollama import (
     FEEDBACK,
     GroundedAnswerWire,
     OllamaGroundedAnswerGenerator,
+    OllamaGroundedSourcePlanner,
     make_llm_http_client,
 )
 from app.adapters.request_execution import RequestExecutionController, RequestPolicy
@@ -30,6 +31,10 @@ from app.domain.grounded_answers import (
     GroundedAnswerError,
     ProviderProtocolError,
     ProviderRequestFailed,
+    SourceOffer,
+    SourcePlanningContext,
+    ToolCallProposal,
+    ToolExchange,
     ToolPolicyViolation,
     ValidationReason,
 )
@@ -889,3 +894,75 @@ def test_endpoint_includes_completion_suffix_in_httpx2_limit() -> None:
     ) as caught:
         make_llm_http_client(oversized)
     assert prefix not in "".join(traceback.format_exception(caught.value))
+
+
+CALL = {
+    "type": "function",
+    "id": "é" * 64,
+    "function": {"name": "get_source_excerpt", "arguments": "{"},
+}
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [{k: v for k, v in CALL.items() if k != "id"}],
+        *[
+            [dict(CALL, id=value)]
+            for value in (None, 1, "", "   ", "a\n", "é" * 64 + "a")
+        ],
+        [dict(CALL, type="other")],
+        [dict(CALL, function=None)],
+        [dict(CALL, function={"name": "x", "arguments": {}})],
+        [dict(CALL, function={"name": "", "arguments": "{}"})],
+        [],
+        "invalid",
+        [CALL, CALL],
+        [CALL],
+    ],
+)
+def test_planner_envelope(calls: object) -> None:
+    workflow = Workflow()
+    context = SourcePlanningContext(
+        CONTEXT.question, CONTEXT.excerpts, (SourceOffer(UUID(int=2), "Title"),)
+    )
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        workflow.requests.append(request)
+        return httpx2.Response(
+            200, json=completion(None, finish="tool_calls", tool_calls=calls)
+        )
+
+    async def run() -> None:
+        async with make_llm_http_client(
+            workflow.settings, transport=httpx2.MockTransport(handle)
+        ) as client:
+            workflow.execution.enable_planning()
+            planner = OllamaGroundedSourcePlanner(
+                settings=workflow.settings, client=client, execution=workflow.execution
+            )
+            if calls == [CALL]:
+                assert await planner.select_source(context=context) == ToolCallProposal(
+                    "é" * 64, "get_source_excerpt", "{"
+                )
+            else:
+                with pytest.raises(
+                    ToolPolicyViolation
+                    if calls == [CALL, CALL]
+                    else ProviderProtocolError
+                ):
+                    await planner.select_source(context=context)
+
+    asyncio.run(workflow.execution.run(run))
+    assert len(workflow.requests) == 1
+
+
+def test_exchange_must_equal_evidence() -> None:
+    workflow = Workflow()
+    exchange = ToolExchange(
+        ToolCallProposal("a", "get_source_excerpt", "{}"),
+        DocumentExcerpt(UUID(int=2), "hidden"),
+    )
+    with pytest.raises(AnswerInputInvalid):
+        asyncio.run(workflow.run(context=replace(CONTEXT, tool_exchange=exchange)))
+    assert workflow.execution.attempts == 0

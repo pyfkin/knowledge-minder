@@ -8,7 +8,7 @@ Knowledge base documents can become outdated or contradict one another. When ans
 
 ## Project status
 
-The repository provides a FastAPI backend with a liveness endpoint, document creation and retrieval backed by PostgreSQL, automated application checks, and Docker Compose configuration for local PostgreSQL. The SQL migration command creates the initial `documents` schema. PostgreSQL integration tests cover the migration workflow and document persistence. AI answers and documentation analysis are planned for later milestones.
+The repository provides a FastAPI backend with a liveness endpoint, document creation and retrieval backed by PostgreSQL, automated application checks, and Docker Compose configuration for local PostgreSQL. The SQL migration command creates the initial `documents` schema. PostgreSQL integration tests cover the migration workflow and document persistence. Grounded answers are available internally. The answer API and documentation analysis remain planned.
 
 ## Five-week course roadmap
 
@@ -100,7 +100,8 @@ Use the reported step, actual exit code, and available counts or rule and locati
 
 The backend includes an isolated OpenAI-compatible Chat Completions adapter for
 Ollama. Existing application startup, health and document operations require no
-provider configuration. The answer API and application orchestration are future work.
+provider configuration. The [internal workflow](context/specs/06-document-context-and-safe-tool-calling.md) exposes
+`app.services.grounded_answers.answer_question` to Python callers. HTTP answers and SSE remain planned.
 
 The current verified target is Ollama 0.40.22 at `http://127.0.0.1:11434/v1` with
 `qwen3:4b-instruct` (KM-010 model ID `0edcdef34593`). The
@@ -112,10 +113,18 @@ levels at WARNING or higher. External disclosure requires separate authorization
 
 The non-streaming adapter validates the five-field answer and citations against
 the excerpts sent. The workflow has a 180-second default deadline, four attempt
-slots, two shared transport retries and one validation retry. The default 3,584-byte
+slots (five with planning), two shared transport retries and one final validation retry. The default 3,584-byte
 request cap includes the schema and reserves space for validation feedback. The
 response cap is 65,536 bytes. These limits measure bytes. Model token usage is
 reported when available.
+
+Supply a question (up to 384 UTF-8 bytes), a primary document UUID and up to five
+permitted additional UUIDs. The caller must authorize these IDs. When eligible
+offers exist, the planner sees ordered IDs and title prefixes (128 bytes each).
+It may request one excerpt through `get_source_excerpt`. The service fits the
+primary and additional prefixes (up to 1,024 and 512 bytes) to the serialized
+requests. A continuation that cannot retain disclosed evidence and history
+fails locally. The integrated live tool workflow still requires verification.
 
 The [KM-011 specification](context/specs/05-llm-adapter-and-structured-outputs.md) defines the request contract and offline acceptance cases. Live compatibility with the generated schema was verified
 on Ollama 0.40.22 using a representative synthetic fixture. Cold-start reliability and production-only installation remain unverified.

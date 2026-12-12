@@ -1,0 +1,161 @@
+from collections.abc import Callable
+from uuid import UUID
+
+from app.adapters.ollama import (
+    OllamaGroundedAnswerGenerator,
+    OllamaGroundedSourcePlanner,
+    make_llm_http_client,
+)
+from app.adapters.request_execution import RequestExecutionController, RequestPolicy
+from app.core.config import load_llm_settings
+from app.database.documents import select_document_excerpt, select_source_offers
+from app.domain.documents import require_nonblank, require_valid_text
+from app.domain.grounded_answers import (
+    AnswerInputInvalid,
+    AnswerInputTooLarge,
+    DocumentExcerpt,
+    GroundedAnswerCandidate,
+    GroundedAnswerContext,
+    PrimarySourceNotFound,
+    SourceOffer,
+    SourcePlanningContext,
+    SourceRetrievalFailed,
+    ToolError,
+    ToolExchange,
+)
+from app.services.source_tools import execute_tool
+
+
+def _validate_text(text: str) -> None:
+    if not isinstance(text, str):
+        raise AnswerInputInvalid("invalid_text")
+    try:
+        require_valid_text(require_nonblank(text))
+    except ValueError:
+        raise AnswerInputInvalid("invalid_text") from None
+
+
+def _prefix(text: str, limit: int) -> str:
+    try:
+        require_valid_text(text)
+    except ValueError:
+        raise AnswerInputInvalid("invalid_text") from None
+    encoded = text.encode()[:limit]
+    try:
+        text = encoded.decode()
+    except UnicodeDecodeError as exc:
+        # The validated text was cut inside its last code point.
+        text = encoded[: exc.start].decode()
+    return text
+
+
+def _fit(
+    source: DocumentExcerpt, limit: int, fits: Callable[[DocumentExcerpt], bool]
+) -> DocumentExcerpt:
+    _validate_text(source.text)
+    text = _prefix(source.text, limit)
+    _validate_text(text)
+    # Each complete code point adds bytes, including any nested JSON escaping.
+    low, high = 0, len(text)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fits(DocumentExcerpt(source.document_id, text[:mid])):
+            low = mid
+        else:
+            high = mid - 1
+    if not text[:low].strip():
+        raise AnswerInputTooLarge("required_evidence_does_not_fit")
+    return DocumentExcerpt(source.document_id, text[:low])
+
+
+async def answer_question(
+    *,
+    question: str,
+    primary_document_id: UUID,
+    additional_document_ids: tuple[UUID, ...] = (),
+) -> GroundedAnswerCandidate:
+    settings = load_llm_settings()
+    policy = RequestPolicy(timeout_seconds=settings.timeout_seconds)
+    execution = RequestExecutionController(policy, max_attempts=4)
+    async with make_llm_http_client(settings) as client:
+        generator = OllamaGroundedAnswerGenerator(
+            settings=settings, client=client, execution=execution
+        )
+        planner = OllamaGroundedSourcePlanner(
+            settings=settings, client=client, execution=execution
+        )
+
+        async def run() -> GroundedAnswerCandidate:
+            context = await _prepare(
+                question,
+                primary_document_id,
+                additional_document_ids,
+                execution,
+                planner,
+                generator,
+            )
+            return await generator.generate(context=context)
+
+        return await execution.run(run)
+
+
+async def _prepare(
+    question: str,
+    primary_id: UUID,
+    additional: tuple[UUID, ...],
+    execution: RequestExecutionController,
+    planner: OllamaGroundedSourcePlanner,
+    generator: OllamaGroundedAnswerGenerator,
+) -> GroundedAnswerContext:
+    policy = execution.policy
+    _validate_text(question)
+    if not isinstance(additional, tuple):
+        raise AnswerInputInvalid("invalid_sources")
+    if len(additional) > 5 or len(question.encode()) > policy.max_question_bytes:
+        raise AnswerInputTooLarge("input_limits_exceeded")
+    if any(not isinstance(item, UUID) for item in (primary_id, *additional)):
+        raise AnswerInputInvalid("invalid_document_id")
+    ids = tuple(dict.fromkeys(item for item in additional if item != primary_id))
+    primary = await select_document_excerpt(primary_id, policy.max_excerpt_bytes)
+    execution.remaining()
+    if primary is None:
+        raise PrimarySourceNotFound("primary_not_found")
+    if primary.document_id != primary_id:
+        raise SourceRetrievalFailed("unexpected_primary")
+    rows = await select_source_offers(ids) if ids else ()
+    execution.remaining()
+    titles = {row.document_id: row.title for row in rows}
+    offers = tuple(
+        SourceOffer(item, _prefix(titles[item], 128)) for item in ids if item in titles
+    )
+
+    def fits(item: DocumentExcerpt) -> bool:
+        return generator.fits(GroundedAnswerContext(question, (item,))) and (
+            not offers or planner.fits(SourcePlanningContext(question, (item,), offers))
+        )
+
+    initial = (_fit(primary, policy.max_excerpt_bytes, fits),)
+    direct = GroundedAnswerContext(question, initial)
+    if not offers:
+        return direct
+    planning = SourcePlanningContext(question, initial, offers)
+    execution.enable_planning()
+    proposal = await planner.select_source(context=planning)
+    if proposal is None:
+        return direct
+    execution.remaining()
+    result = await execute_tool(proposal, offers, select_document_excerpt)
+    execution.remaining()
+    if isinstance(result, ToolError):
+        return GroundedAnswerContext(question, initial, ToolExchange(proposal, result))
+
+    def continuation(item: DocumentExcerpt) -> GroundedAnswerContext:
+        return GroundedAnswerContext(
+            question, (*initial, item), ToolExchange(proposal, item)
+        )
+
+    remaining = policy.max_total_excerpt_bytes - len(initial[0].text.encode())
+    selected = _fit(
+        result, min(512, remaining), lambda item: generator.fits(continuation(item))
+    )
+    return continuation(selected)

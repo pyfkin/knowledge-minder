@@ -8,10 +8,10 @@ Solid arrows show current interactions. Dashed arrows show planned integrations.
 flowchart LR
     User["Person · Knowledge base user"]
     KM["Software system · Knowledge Minder"]
-    LLM["External software system · LLM provider (planned)"]
+    LLM["External software system · Ollama (internal workflow)"]
     User -->|"Creates and retrieves documents via HTTP"| KM
     User -.->|"Asks questions and reviews cited answers (planned)"| KM
-    KM -.->|"Requests a candidate answer from selected excerpts (planned)"| LLM
+    KM -->|"Plans source use and requests a grounded answer"| LLM
 ```
 
 ## C2 — Container Diagram
@@ -19,7 +19,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     User["Person · Knowledge base user"]
-    LLM["External system · LLM provider (planned)"]
+    LLM["External system · Ollama (internal workflow)"]
     subgraph KM["Knowledge Minder"]
         Web["Web frontend · React (planned)"]
         API["Backend · FastAPI / Uvicorn (implemented)"]
@@ -29,14 +29,16 @@ flowchart LR
     API -->|"Parameterized SQL via asyncpg"| PG
     User -.->|"Uses web UI"| Web
     Web -.->|"Calls backend API"| API
-    API -.->|"Async provider request"| LLM
+    API -->|"Internal async provider requests"| LLM
 ```
 
 The migration CLI uses the backend's database settings and runs separately from the HTTP process. The liveness route requires no database connection.
 
 ## Backend boundaries
 
-FastAPI routers handle HTTP, Pydantic schemas handle request and response models, and the document service coordinates PostgreSQL operations. The isolated `app.domain` package holds document text rules and the async `GroundedAnswerGenerator` port with immutable context and candidate types. Request validators call the text rules. A deterministic test fake implements the port structurally. The Ollama adapter owns HTTP, wire schemas and response validation. The composition boundary owns a request-scoped client and execution controller. Offline tests exercise that composition. Application orchestration and the answer API are planned.
+FastAPI routers handle HTTP, Pydantic schemas handle request and response models, and the document service coordinates PostgreSQL operations. The isolated `app.domain` package holds document text rules and the async `GroundedAnswerGenerator` port with immutable context and candidate types. Request validators call the text rules. A deterministic test fake implements the port structurally. The Ollama adapter owns HTTP, wire schemas and response validation. The composition boundary owns a request-scoped client and execution controller. The internal [answer service](../../backend/app/services/grounded_answers.py) shares both across the optional `GroundedSourcePlanner` and final generator. The answer API remains planned.
+
+The service relies on caller authorization and restricts proposals to the supplied IDs that resolve to metadata. Each bounded PostgreSQL read releases its connection before provider I/O. The service freezes primary evidence before planning and pairs one proposal with its result. Only disclosed excerpts can support citations. A validation retry reuses that exchange without another read. Both adapters size requests with the same builders used for sending.
 
 Import Linter checks the domain boundary and the independence of persistence from HTTP, provider adapters and service orchestration. The checks cover static import chains within the application and the named external packages at the edges of that graph. The external denylist is finite. Runtime security and a universal standard-library-only restriction are outside the guarantees of these contracts.
 

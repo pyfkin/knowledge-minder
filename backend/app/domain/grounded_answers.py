@@ -1,5 +1,6 @@
+import json
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Literal, NoReturn, Protocol
 from uuid import UUID
 
 from app.domain.documents import require_nonblank, require_valid_text
@@ -11,10 +12,56 @@ class DocumentExcerpt:
     text: str
 
 
+UUID_PATTERN = (
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+@dataclass(frozen=True)
+class SourceOffer:
+    document_id: UUID
+    title: str
+
+
+@dataclass(frozen=True)
+class SourcePlanningContext:
+    question: str
+    excerpts: tuple[DocumentExcerpt, ...]
+    offers: tuple[SourceOffer, ...]
+
+
+@dataclass(frozen=True)
+class ToolCallProposal:
+    call_id: str
+    name: str
+    arguments_json: str
+
+
+@dataclass(frozen=True)
+class ToolError:
+    code: Literal[
+        "unknown_tool", "invalid_arguments", "source_not_allowed", "source_unavailable"
+    ]
+
+
+@dataclass(frozen=True)
+class ToolExchange:
+    proposal: ToolCallProposal
+    result: DocumentExcerpt | ToolError
+
+
+class GroundedSourcePlanner(Protocol):
+    async def select_source(
+        self, *, context: SourcePlanningContext
+    ) -> ToolCallProposal | None: ...
+
+
 @dataclass(frozen=True)
 class GroundedAnswerContext:
     question: str
     excerpts: tuple[DocumentExcerpt, ...]
+    tool_exchange: ToolExchange | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +81,14 @@ class GroundedAnswerGenerator(Protocol):
 
 class GroundedAnswerError(Exception):
     """A safe, provider-independent outcome."""
+
+
+class SourceRetrievalFailed(GroundedAnswerError):
+    pass
+
+
+class PrimarySourceNotFound(GroundedAnswerError):
+    pass
 
 
 class AnswerInputInvalid(GroundedAnswerError):
@@ -121,3 +176,24 @@ def validate_grounded_answer(
             require_valid_text(require_nonblank(value))
         except ValueError:
             raise GroundedAnswerValidationError("invalid_invariants") from None
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_key")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value: str) -> NoReturn:
+    raise ValueError("invalid_constant")
+
+
+def decode_strict_json(value: bytes | str) -> object:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8")
+    return json.loads(
+        value, object_pairs_hook=_unique_object, parse_constant=_reject_constant
+    )

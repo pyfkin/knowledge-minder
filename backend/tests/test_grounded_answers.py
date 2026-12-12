@@ -10,6 +10,12 @@ from app.domain.grounded_answers import (
     GroundedAnswerContext,
     GroundedAnswerGenerator,
     GroundedAnswerValidationError,
+    GroundedSourcePlanner,
+    SourceOffer,
+    SourcePlanningContext,
+    ToolCallProposal,
+    ToolError,
+    ToolExchange,
     validate_grounded_answer,
 )
 
@@ -80,3 +86,25 @@ def test_domain_accepts_both_statuses_and_exact_text_limits() -> None:
 def test_domain_rejects_invalid_candidate(updates: dict, reason: str) -> None:
     with pytest.raises(GroundedAnswerValidationError, match=reason):
         validate_grounded_answer(replace(ANSWER, **updates), context=CONTEXT)
+
+
+def test_immutable_planning_contract() -> None:
+    offer = SourceOffer(UUID(int=2), "Calendar")
+    context = SourcePlanningContext(CONTEXT.question, CONTEXT.excerpts, (offer,))
+    call = ToolCallProposal("a", "unknown", "{}")
+    error = ToolError("unknown_tool")
+    exchange = ToolExchange(call, error)
+
+    class Planner:
+        async def select_source(
+            self, *, context: SourcePlanningContext
+        ) -> ToolCallProposal:
+            assert context.offers == (offer,)
+            return call
+
+    planner: GroundedSourcePlanner = Planner()
+    assert asyncio.run(planner.select_source(context=context)) == call
+    assert CONTEXT.tool_exchange is None
+    for value in (context, offer, call, error, exchange):
+        with pytest.raises(FrozenInstanceError):
+            setattr(value, next(iter(vars(value))), True)

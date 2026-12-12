@@ -94,3 +94,25 @@ def test_independent_timeout_is_preserved() -> None:
     controller = RequestExecutionController(RequestPolicy(), max_attempts=4)
     with pytest.raises(TimeoutError, match="independent"):
         asyncio.run(controller.run(run))
+
+
+@pytest.mark.parametrize("already_sent", [True, False])
+def test_planning_transition(already_sent: bool) -> None:
+    controller = RequestExecutionController(RequestPolicy(), max_attempts=4)
+    with pytest.raises(ProviderBudgetExceeded):
+        controller.enable_planning()
+
+    async def run() -> None:
+        before = controller.remaining()
+        if already_sent:
+            controller.reserve_attempt()
+        else:
+            controller.enable_planning()
+        with pytest.raises(ProviderBudgetExceeded):
+            controller.enable_planning()
+        assert controller.max_attempts == (4 if already_sent else 5)
+        assert controller.remaining() <= before
+
+    asyncio.run(controller.run(run))
+    with pytest.raises(ProviderBudgetExceeded):
+        controller.enable_planning()
