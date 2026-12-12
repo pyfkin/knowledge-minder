@@ -62,10 +62,12 @@ name = "Persistence is independent of HTTP and service orchestration"
 type = "forbidden"
 source_modules = ["app.database"]
 forbidden_modules = [
+    "app.adapters",
     "app.main",
     "app.routers",
     "app.schemas",
     "app.services",
     "fastapi",
+    "httpx2",
     "starlette",
 ]

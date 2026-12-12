@@ -36,8 +36,8 @@ The migration CLI uses the backend's database settings and runs separately from 
 
 ## Backend boundaries
 
-FastAPI routers handle HTTP, Pydantic schemas handle request and response models, and the document service coordinates PostgreSQL operations. The isolated `app.domain` package holds document text rules and the async `GroundedAnswerGenerator` port. Request validators call the text rules. A deterministic test fake implements the port structurally. A production adapter and its consumer are planned.
+FastAPI routers handle HTTP, Pydantic schemas handle request and response models, and the document service coordinates PostgreSQL operations. The isolated `app.domain` package holds document text rules and the async `GroundedAnswerGenerator` port with immutable context and candidate types. Request validators call the text rules. A deterministic test fake implements the port structurally. The Ollama adapter owns HTTP, wire schemas and response validation. The composition boundary owns a request-scoped client and execution controller. Offline tests exercise that composition. Application orchestration and the answer API are planned.
 
-Import Linter checks the domain boundary and the independence of persistence from HTTP and service orchestration. The checks cover static import chains within the application and the named external packages at the edges of that graph. The external denylist is finite. Runtime security and a universal standard-library-only restriction are outside the guarantees of these contracts.
+Import Linter checks the domain boundary and the independence of persistence from HTTP, provider adapters and service orchestration. The checks cover static import chains within the application and the named external packages at the edges of that graph. The external denylist is finite. Runtime security and a universal standard-library-only restriction are outside the guarantees of these contracts.
 
 See [ADR 0001](../adr/0001-architecture-and-ai-boundary.md) for the architecture decision and the [KM-007 specification](../../context/specs/02-architecture-and-ai-boundary.md) for acceptance criteria.

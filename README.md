@@ -96,6 +96,30 @@ The command needs no dependency synchronization, external network access, Docker
 
 Use the reported step, actual exit code, and available counts or rule and location to investigate failures. The runner omits raw tool output, source snippets, and exception messages. For a preparation or launch failure, check the selected interpreter, installed tools, and access to a writable temporary directory outside the checkout. Obtain approval for any dependency or environment changes under the [Dependency Approval Gate](AGENTS.md#dependency-approval-gate).
 
+### Grounded-answer adapter
+
+The backend includes an isolated OpenAI-compatible Chat Completions adapter for
+Ollama. Existing application startup, health and document operations require no
+provider configuration. The answer API and application orchestration are future work.
+
+The current verified target is Ollama 0.40.22 at `http://127.0.0.1:11434/v1` with
+`qwen3:4b-instruct` (KM-010 model ID `0edcdef34593`). The
+[environment template](.env.example) lists the optional settings. Process
+environment values take precedence over the repository-root dotenv file.
+Use controlled local deployment and synthetic data. Keep
+`PYDANTIC_SETTINGS_DEBUG` disabled and the `httpx2` and `httpcore2` logging
+levels at WARNING or higher. External disclosure requires separate authorization.
+
+The non-streaming adapter validates the five-field answer and citations against
+the excerpts sent. The workflow has a 180-second default deadline, four attempt
+slots, two shared transport retries and one validation retry. The default 3,584-byte
+request cap includes the schema and reserves space for validation feedback. The
+response cap is 65,536 bytes. These limits measure bytes. Model token usage is
+reported when available.
+
+The [KM-011 specification](context/specs/05-llm-adapter-and-structured-outputs.md) defines the request contract and offline acceptance cases. Live compatibility with the generated schema was verified
+on Ollama 0.40.22 using a representative synthetic fixture. Cold-start reliability and production-only installation remain unverified.
+
 ### Extended verification
 
 The local command excludes the four procedures below. Report their results separately.
