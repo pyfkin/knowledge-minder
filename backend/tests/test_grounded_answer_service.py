@@ -65,6 +65,8 @@ class Workflow:
         self.requests: list[dict] = []
         self.sizes: list[int] = []
         self.responses: list[dict | int] = []
+        self.progress: list[service.Progress] = []
+        self.clients: list[httpx2.AsyncClient] = []
         self.timeout = 180
         patch.setattr(service, "select_document_excerpt", self.read)
         patch.setattr(service, "select_source_offers", self.offers)
@@ -112,7 +114,12 @@ class Workflow:
                 200, json={"choices": [choice], "usage": {"total_tokens": 12}}
             )
 
-        return make_llm_http_client(settings, transport=httpx2.MockTransport(handle))
+        client = make_llm_http_client(settings, transport=httpx2.MockTransport(handle))
+        self.clients.append(client)
+        return client
+
+    async def report(self, value: service.Progress) -> None:
+        self.progress.append(value)
 
     def run(
         self,
@@ -126,6 +133,7 @@ class Workflow:
                 question=question,
                 primary_document_id=PRIMARY,
                 additional_document_ids=ids,
+                on_progress=self.report,
             )
         )
 
@@ -138,6 +146,7 @@ def flow(monkeypatch: pytest.MonkeyPatch) -> Workflow:
 @pytest.mark.parametrize("ids", [(), (PRIMARY,), (ABSENT,)])
 def test_direct_generation(flow: Workflow, ids: tuple[UUID, ...]) -> None:
     flow.run(500, {"content": "invalid"}, 503, answer(PRIMARY), ids=ids)
+    assert flow.progress == ["preparing", "generating"]
     assert flow.lookups == ([ids] if ABSENT in ids else [])
     assert flow.reads == [(PRIMARY, 1024)]
     assert len(flow.requests) == 4
@@ -189,6 +198,13 @@ def test_correlated_retry_and_shared_attempts(
     result = flow.run(
         500, plan(), answer(THIRD), 503, answer(SECOND), ids=(SECOND, THIRD)
     )
+    assert flow.progress == [
+        "preparing",
+        "planning",
+        "tool_started",
+        "success",
+        "generating",
+    ]
     assert result.cited_document_ids == (SECOND,)
     assert flow.reads == [(PRIMARY, 1024), (SECOND, 512)]
     assert flow.lookups == [(SECOND, THIRD)]
@@ -231,6 +247,8 @@ def test_error_continuation(flow: Workflow, name: str, args: str, code: str) -> 
     del flow.texts[SECOND]
     proposal = plan(name, args)
     flow.run(proposal, answer(SECOND), answer(PRIMARY))
+    steps = ["tool_started", "unavailable"] if code == "source_unavailable" else []
+    assert flow.progress == ["preparing", "planning", *steps, "generating"]
     assert flow.reads == [(PRIMARY, 1024)] + (
         [(SECOND, 512)] if code == "source_unavailable" else []
     )

@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from enum import StrEnum
 from uuid import UUID
 
 from app.adapters.ollama import (
@@ -24,6 +25,33 @@ from app.domain.grounded_answers import (
     ToolExchange,
 )
 from app.services.source_tools import execute_tool
+
+
+class AnswerControl:
+    """Request-local access to the active workflow for a cancelling caller."""
+
+    def __init__(self) -> None:
+        self.execution: RequestExecutionController | None = None
+
+    def stop_for_cleanup(self) -> None:
+        if self.execution is not None:
+            self.execution.stop_for_cleanup()
+
+    def check_deadline(self) -> None:
+        if self.execution is not None:
+            self.execution.remaining()
+
+
+class Progress(StrEnum):
+    PREPARING = "preparing"
+    PLANNING = "planning"
+    TOOL_STARTED = "tool_started"
+    TOOL_SUCCESS = "success"
+    TOOL_UNAVAILABLE = "unavailable"
+    GENERATING = "generating"
+
+
+type ProgressCallback = Callable[[Progress], Awaitable[None]]
 
 
 def _validate_text(text: str) -> None:
@@ -73,6 +101,8 @@ async def answer_question(
     question: str,
     primary_document_id: UUID,
     additional_document_ids: tuple[UUID, ...] = (),
+    on_progress: ProgressCallback | None = None,
+    control: AnswerControl | None = None,
 ) -> GroundedAnswerCandidate:
     settings = load_llm_settings()
     policy = RequestPolicy(timeout_seconds=settings.timeout_seconds)
@@ -85,7 +115,14 @@ async def answer_question(
             settings=settings, client=client, execution=execution
         )
 
+        async def report(stage: Progress) -> None:
+            if on_progress is not None:
+                execution.remaining()
+                await on_progress(stage)
+                execution.remaining()
+
         async def run() -> GroundedAnswerCandidate:
+            await report(Progress.PREPARING)
             context = await _prepare(
                 question,
                 primary_document_id,
@@ -93,10 +130,18 @@ async def answer_question(
                 execution,
                 planner,
                 generator,
+                report,
             )
+            await report(Progress.GENERATING)
             return await generator.generate(context=context)
 
-        return await execution.run(run)
+        if control is not None:
+            control.execution = execution
+        try:
+            return await execution.run(run)
+        finally:
+            if control is not None:
+                control.execution = None
 
 
 async def _prepare(
@@ -106,6 +151,7 @@ async def _prepare(
     execution: RequestExecutionController,
     planner: OllamaGroundedSourcePlanner,
     generator: OllamaGroundedAnswerGenerator,
+    report: ProgressCallback,
 ) -> GroundedAnswerContext:
     policy = execution.policy
     _validate_text(question)
@@ -140,13 +186,21 @@ async def _prepare(
         return direct
     planning = SourcePlanningContext(question, initial, offers)
     execution.enable_planning()
+    await report(Progress.PLANNING)
     proposal = await planner.select_source(context=planning)
     if proposal is None:
         return direct
     execution.remaining()
-    result = await execute_tool(proposal, offers, select_document_excerpt)
+
+    async def read(document_id: UUID, limit: int) -> DocumentExcerpt | None:
+        await report(Progress.TOOL_STARTED)
+        return await select_document_excerpt(document_id, limit)
+
+    result = await execute_tool(proposal, offers, read)
     execution.remaining()
     if isinstance(result, ToolError):
+        if result.code == "source_unavailable":
+            await report(Progress.TOOL_UNAVAILABLE)
         return GroundedAnswerContext(question, initial, ToolExchange(proposal, result))
 
     def continuation(item: DocumentExcerpt) -> GroundedAnswerContext:
@@ -158,4 +212,5 @@ async def _prepare(
     selected = _fit(
         result, min(512, remaining), lambda item: generator.fits(continuation(item))
     )
+    await report(Progress.TOOL_SUCCESS)
     return continuation(selected)

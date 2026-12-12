@@ -32,7 +32,7 @@ Exercise the port with a deterministic fake in a contract and structural typing 
 
 The document API uses an independently testable core rule set.
 Existing services retain their concrete PostgreSQL dependency.
-The [KM-011 adapter](../../context/specs/05-llm-adapter-and-structured-outputs.md) implements the port at the provider boundary. The [KM-012 workflow](../../context/specs/06-document-context-and-safe-tool-calling.md) implements internal orchestration with optional source planning and one authorized tool read. HTTP answer routes remain planned.
+The [KM-011 adapter](../../context/specs/05-llm-adapter-and-structured-outputs.md) implements the port at the provider boundary. The [KM-012 workflow](../../context/specs/06-document-context-and-safe-tool-calling.md) implements internal orchestration with optional source planning and one authorized tool read. The [KM-013 answer endpoint](../../context/specs/07-sse-and-http-api-integration.md) exposes the workflow through HTTP POST with awaited progress and a validated final answer over SSE.
 Import contracts enforce static dependencies against a named set of external packages.
 Persistence excludes adapter imports and HTTPX2 alongside its existing forbidden dependencies.
 The denylist covers those packages. A universal restriction to the standard library and runtime controls require separate mechanisms.

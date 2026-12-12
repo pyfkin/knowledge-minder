@@ -101,7 +101,7 @@ Use the reported step, actual exit code, and available counts or rule and locati
 The backend includes an isolated OpenAI-compatible Chat Completions adapter for
 Ollama. Existing application startup, health and document operations require no
 provider configuration. The [internal workflow](context/specs/06-document-context-and-safe-tool-calling.md) exposes
-`app.services.grounded_answers.answer_question` to Python callers. HTTP answers and SSE remain planned.
+`app.services.grounded_answers.answer_question` to Python callers.
 
 The current verified target is Ollama 0.40.22 at `http://127.0.0.1:11434/v1` with
 `qwen3:4b-instruct` (KM-010 model ID `0edcdef34593`). The
@@ -128,6 +128,43 @@ fails locally. The integrated live tool workflow still requires verification.
 
 The [KM-011 specification](context/specs/05-llm-adapter-and-structured-outputs.md) defines the request contract and offline acceptance cases. Live compatibility with the generated schema was verified
 on Ollama 0.40.22 using a representative synthetic fixture. Cold-start reliability and production-only installation remain unverified.
+
+#### Streaming an answer
+
+Use Fetch or another streaming POST client with `POST /api/v1/answers` and
+`Content-Type: application/json`. The controlled caller must already be
+authorized for every ID. Example request with synthetic IDs
+
+```json
+{
+  "question": "When does the schedule change?",
+  "primary_document_id": "00000000-0000-0000-0000-00000000000a",
+  "additional_document_ids": ["00000000-0000-0000-0000-00000000000b"]
+}
+```
+
+The raw body limit is 8192 bytes. The question must be nonblank UTF-8 without
+U+0000. Its 384-byte limit applies after JSON decoding. Use hyphenated UUID
+strings in either case. Omit the optional array for no extra sources. The
+five-entry limit applies before deduplication. Nulls and extra fields fail
+validation. Before streaming, expect 400 for body parser failures, 422 for
+JSON syntax or validation errors, 413 for overflow (plain text or JSON),
+and 500 for unexpected preparation failures.
+
+HTTP 200 starts a UTF-8 `text/event-stream`. Buffer across chunks until a
+blank line completes a frame, then parse its single `data` line as JSON.
+Expect `progress` with stage `preparing`, optional `planning` when offers
+exist, then `generating`. An authorized read adds `tool_started` and
+`tool_completed` (success or unavailable) before generation. Only `final`
+delivers a validated result, either `answered` or `insufficient_evidence`.
+An `error` with a fixed code can end any prefix, including a missing primary
+after HTTP 200. See the [event and error tables](context/specs/07-sse-and-http-api-integration.md#sse-contract).
+
+Each send has a five-second timeout. Progress consumes workflow time.
+EOF without a complete terminal event is incomplete. Do not infer success
+or resubmit automatically. There are no heartbeats or replay. Offline tests
+use direct ASGI calls and mock provider transport. Comprehensive live HTTP
+verification and CI integration are deferred to KM-014.
 
 ### Extended verification
 

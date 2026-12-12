@@ -3,12 +3,15 @@ from uuid import UUID
 
 import httpx2
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core import config
 from app.main import app
+from app.routers import documents as document_routes
+from app.routers import health
 from app.schemas.documents import DocumentCreate, DocumentResponse
-from app.services import documents
+from app.services import documents, grounded_answers
 
 
 def test_health_returns_ok() -> None:
@@ -88,12 +91,14 @@ def test_existing_api_is_independent_of_llm(monkeypatch: pytest.MonkeyPatch) -> 
         assert document_id == document.id
         return document
 
+    monkeypatch.setattr(grounded_answers, "load_llm_settings", fail)
     monkeypatch.setattr(config, "LLMSettings", fail)
     monkeypatch.setattr(config, "load_llm_settings", fail)
     monkeypatch.setattr(httpx2.AsyncClient, "send", fail)
     monkeypatch.setattr(documents, "create_document", create)
     monkeypatch.setattr(documents, "get_document", get)
     with TestClient(app) as client:
+        assert client.get("/docs").status_code == 200
         assert client.get("/health").status_code == 200
         assert client.get("/openapi.json").status_code == 200
         created = client.post(
@@ -104,3 +109,35 @@ def test_existing_api_is_independent_of_llm(monkeypatch: pytest.MonkeyPatch) -> 
     assert created.status_code == 201
     assert retrieved.status_code == 200
     assert created.json() == retrieved.json() == document.model_dump(mode="json")
+
+
+def test_only_answer_operation_added() -> None:
+    baseline = FastAPI(title="Knowledge Minder")
+    baseline.include_router(health.router)
+    baseline.include_router(document_routes.router)
+    with TestClient(app) as client:
+        current = client.get("/openapi.json").json()
+    operation = current["paths"].pop("/api/v1/answers")
+    assert set(operation) == {"post"}
+    post = operation["post"]
+    assert (
+        post["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+        == "#/components/schemas/AnswerRequest"
+    )
+    schemas = current["components"]["schemas"]
+    request = schemas.pop("AnswerRequest")
+    assert request["additionalProperties"] is False
+    assert request["properties"]["additional_document_ids"]["maxItems"] == 5
+    assert current == baseline.openapi()
+    responses = post["responses"]
+    assert set(responses) == {"200", "400", "413", "422", "500"}
+    assert set(responses["200"]["content"]) == {"text/event-stream"}
+    assert set(responses["413"]["content"]) == {"text/plain", "application/json"}
+    for status, detail in [
+        ("400", "Invalid request body"),
+        ("422", "Invalid answer request"),
+        ("500", "Internal server error"),
+    ]:
+        assert responses[status]["content"]["application/json"]["example"] == {
+            "detail": detail
+        }

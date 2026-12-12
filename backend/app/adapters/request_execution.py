@@ -60,7 +60,8 @@ class RequestExecutionController:
         self.transport_retries = 0
         self._validation_retried = False
         self._deadline: float | None = None
-        self._active = False
+        self._timer: asyncio.Timeout | None = None
+        self._stopped = False
         self._sleep = sleep
         self._now = now
 
@@ -69,9 +70,9 @@ class RequestExecutionController:
             raise ProviderBudgetExceeded("workflow_already_started")
         self._deadline = asyncio.get_running_loop().time() + self.policy.timeout_seconds
         timeout = asyncio.timeout_at(self._deadline)
-        self._active = True
         try:
             async with timeout:
+                self._timer = timeout
                 result = await operation()
                 self.remaining()
                 return result
@@ -80,11 +81,23 @@ class RequestExecutionController:
                 raise AnswerDeadlineExceeded("deadline_expired") from None
             raise
         finally:
-            self._active = False
+            self._timer = None
+
+    def stop_for_cleanup(self) -> None:
+        """The owner cancels the task and bounds cleanup separately."""
+        if self._timer is None or self._stopped:
+            return
+        self._stopped = True
+        if not self._timer.expired():
+            self._timer.reschedule(None)
 
     def remaining(self) -> float:
-        if not self._active or self._deadline is None:
+        if self._timer is None or self._deadline is None:
             raise ProviderBudgetExceeded("inactive_workflow")
+        if self._stopped:
+            raise asyncio.CancelledError
+        if self._timer.expired():
+            raise AnswerDeadlineExceeded("deadline_expired")
         remaining = self._deadline - asyncio.get_running_loop().time()
         if remaining <= 0:
             raise AnswerDeadlineExceeded("deadline_expired")
