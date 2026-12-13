@@ -144,7 +144,7 @@ primary and additional prefixes (up to 1,024 and 512 bytes) to the serialized
 requests. A continuation that cannot retain disclosed evidence and history
 fails locally.
 
-The [KM-011 specification](context/specs/05-llm-adapter-and-structured-outputs.md) defines the request contract and offline acceptance cases. KM-011 verified live schema compatibility on Ollama 0.40.22 with a synthetic fixture. In the accepted KM-012 internal workflow run, the planner naturally selected the read tool and the validated answer cited the additional source. That run took 13,432 ms and reported two provider requests and 808 total tokens. Cold-start behavior, the full context envelope, and production-only installation remain unverified.
+The [KM-011 specification](context/specs/05-llm-adapter-and-structured-outputs.md) defines the request contract and offline acceptance cases. KM-011 verified live schema compatibility on Ollama 0.40.22 with a synthetic fixture. In the accepted KM-012 internal workflow run, the planner naturally selected the read tool and the validated answer cited the additional source. That run took 13,432 ms and reported two provider requests and 808 total tokens. See [Homework 5 release verification](#homework-5-release-verification) for subsequent live HTTP results. Production-only installation remains unverified.
 
 #### Streaming an answer
 
@@ -189,7 +189,29 @@ keep stream payloads out of logs and caches.
 
 ### Homework 5 release verification
 
-The [KM-014 specification](context/specs/08-ci-and-release-verification.md) defines release acceptance. Final local Windows verification, the disposable PostgreSQL suite, and the full Homework 5 security review are pending for this revision. Live HTTP verification with real Uvicorn, disposable PostgreSQL, and local Ollama is also pending, including incremental SSE, a real-network disconnect, and context-envelope measurements. Record these results and the hosted Linux run separately when they occur.
+**Live integration verification accepted with limitations** under [KM-014](context/specs/08-ci-and-release-verification.md) at `2ebab4e`. Hosted Linux CI and the full Homework 5 security review are pending. R-04 remains **UNRESOLVED** under the [accepted SCA limitation](#extended-verification).
+
+The [Windows verification run](#local-backend-verification) passed all five stages. pytest reported 412 passed and 11 deselected, with 400 passing Hypothesis examples across four properties. Ruff lint and format, mypy and both Import Linter contracts passed. All 11 [PostgreSQL integration tests](#postgresql-integration-tests) passed separately on disposable PostgreSQL 17.12 with zero skips.
+
+**Original live campaign (closed, 13/16 inference attempts)** — 5 PASS, 3 FAIL. The campaign used real HTTP requests, Uvicorn, disposable PostgreSQL and local Ollama with synthetic documents.
+
+| Scenario | Result | Observed behavior |
+| --- | --- | --- |
+| L1 · Cold HTTP tool workflow | PASS | The first planner response took 9.938 s with the model initially nonresident. The planner selected one authorized additional read. The client received incremental SSE progress and tool events, then a validated answer citing both sources after one natural validation retry, 21.182 s after `preparing`. |
+| L2–L3 · Short and near-limit ASCII | FAIL (both) | Both exhausted the validation retry. Marker retrieval and citation correctness remain inconclusive. |
+| L4–L5 · Short and near-limit multilingual | PASS (both) | Both answers recovered the opening and closing markers in order and cited the correct source. |
+| L6 · Near-limit natural planning | FAIL | Both attempts ended before tool execution or additional retrieval. |
+| L7 · Constructed continuation | PASS | A synthetic correlated exchange with a 128-byte call ID and the largest validation feedback fit in 3,584 bytes. The live answer recovered both markers and cited both sources. |
+| L8 · TCP disconnect | PASS | Disconnect cancelled the in-flight provider request locally. Tasks ended, sockets and database connections closed, and no retry or terminal send followed. Health returned HTTP 200. Provider GPU cancellation remains unverified. |
+
+Ollama reported a 4,096-token active context. Increasing evidence from 115 to 1,024 bytes raised initial prompt usage from 155 to 717 tokens for ASCII and 180 to 751 for multilingual input. No completed response reported `length`. These measurements cover the tested inputs only. Silent truncation remains possible.
+
+**D1 diagnostics (closed, 5/5 inference attempts)** successfully reproduced both failure groups. The following classifications apply to D1 responses. The original campaign retained less detail.
+
+- **F-01.** All four L2–L3 drafts, including both retries, violated status consistency (`invalid_invariants`, `status_or_count`). The exact combination of status, citations and missing information remains unknown.
+- **F-02.** The L6 planner returned multiple tool calls. The single-call policy rejected them before dispatch (`ToolPolicyViolation`, `multiple_calls`).
+
+The model failed to meet the output contracts in these cases. No implementation defect was established in either enforcement mechanism.
 
 ### Extended verification
 
