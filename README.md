@@ -189,9 +189,11 @@ keep stream payloads out of logs and caches.
 
 ### Homework 5 release verification
 
-**Live integration verification accepted with limitations** under [KM-014](context/specs/08-ci-and-release-verification.md) at `2ebab4e`. Hosted Linux CI and the full Homework 5 security review are pending. R-04 remains **UNRESOLVED** under the [accepted SCA limitation](#extended-verification).
+**Corrected candidate (base `46750d6` plus HW5-01 and HW5-02 corrections).** Implementation-reported [mandatory Windows verification](#local-backend-verification) passed. pytest reported 450 passed and 11 deselected, with 400 passing Hypothesis examples. Ruff lint and format, mypy and both Import Linter contracts passed.
 
-The [Windows verification run](#local-backend-verification) passed all five stages. pytest reported 412 passed and 11 deselected, with 400 passing Hypothesis examples across four properties. Ruff lint and format, mypy and both Import Linter contracts passed. All 11 [PostgreSQL integration tests](#postgresql-integration-tests) passed separately on disposable PostgreSQL 17.12 with zero skips.
+The Full PR Security Review and independent focused re-review are complete. HW5-01 and HW5-02 are resolved, with no new confirmed defects. The independent re-review reported 107 focused pytest cases, 8 lifecycle probes and 28 provider-envelope probes passed. Hosted Linux CI is pending. R-04 remains **UNRESOLVED** under the [accepted SCA limitation](#extended-verification).
+
+**Historical evidence at `2ebab4e`.** All 11 [PostgreSQL integration tests](#postgresql-integration-tests) passed on disposable PostgreSQL 17.12 with zero skips. Live Integration Verification was **ACCEPTED WITH LIMITATIONS** under [KM-014](context/specs/08-ci-and-release-verification.md). PostgreSQL and live checks were not repeated against the corrected candidate.
 
 **Original live campaign (closed, 13/16 inference attempts)** — 5 PASS, 3 FAIL. The campaign used real HTTP requests, Uvicorn, disposable PostgreSQL and local Ollama with synthetic documents.
 
@@ -206,7 +208,7 @@ The [Windows verification run](#local-backend-verification) passed all five stag
 
 Ollama reported a 4,096-token active context. Increasing evidence from 115 to 1,024 bytes raised initial prompt usage from 155 to 717 tokens for ASCII and 180 to 751 for multilingual input. No completed response reported `length`. These measurements cover the tested inputs only. Silent truncation remains possible.
 
-**D1 diagnostics (closed, 5/5 inference attempts)** successfully reproduced both failure groups. The following classifications apply to D1 responses. The original campaign retained less detail.
+**D1 diagnostics (closed, 5/5 inference attempts) — PASS.** D1 reproduced both failure groups. The following classifications apply to D1 responses. The original campaign retained less detail.
 
 - **F-01.** All four L2–L3 drafts, including both retries, violated status consistency (`invalid_invariants`, `status_or_count`). The exact combination of status, citations and missing information remains unknown.
 - **F-02.** The L6 planner returned multiple tool calls. The single-call policy rejected them before dispatch (`ToolPolicyViolation`, `multiple_calls`).

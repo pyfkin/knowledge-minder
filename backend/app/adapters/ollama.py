@@ -549,12 +549,16 @@ class OllamaGroundedAnswerGenerator(_Ollama):
         envelope: object, context: GroundedAnswerContext
     ) -> GroundedAnswerCandidate:
         finish, message = _message(envelope)
+        calls = message.get("tool_calls")
+        function = message.get("function_call")
         if (
             finish in ("tool_calls", "function_call")
-            or message.get("tool_calls")
-            or message.get("function_call")
+            or (isinstance(calls, list) and len(calls) > 0)
+            or (isinstance(function, dict) and len(function) > 0)
         ):
             raise ToolPolicyViolation("unexpected_tool")
+        if calls not in (None, []) or function is not None:
+            raise ProviderProtocolError("invalid_tool_metadata")
         if finish == "length":
             raise AnswerTruncated("truncated")
         content = message.get("content")

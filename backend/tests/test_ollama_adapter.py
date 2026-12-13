@@ -219,6 +219,45 @@ def test_terminal_completion_outcomes(
     assert workflow.client.is_closed
 
 
+@pytest.mark.parametrize("retry", [False, True])
+@pytest.mark.parametrize(
+    ("metadata", "error"),
+    [
+        ({}, None),
+        ({"tool_calls": None, "function_call": None}, None),
+        ({"tool_calls": []}, None),
+        ({"tool_calls": False}, ProviderProtocolError),
+        ({"tool_calls": {}}, ProviderProtocolError),
+        ({"tool_calls": 0}, ProviderProtocolError),
+        ({"tool_calls": ""}, ProviderProtocolError),
+        ({"function_call": {}}, ProviderProtocolError),
+        ({"function_call": False}, ProviderProtocolError),
+        ({"function_call": 0}, ProviderProtocolError),
+        ({"function_call": ""}, ProviderProtocolError),
+        ({"function_call": []}, ProviderProtocolError),
+        (
+            {"function_call": {"name": "unexpected", "arguments": "{}"}},
+            ToolPolicyViolation,
+        ),
+        ({"tool_calls": [{}]}, ToolPolicyViolation),
+        ({"finish": "function_call"}, ToolPolicyViolation),
+    ],
+)
+def test_final_tool_metadata(
+    metadata: dict, error: type[GroundedAnswerError] | None, retry: bool
+) -> None:
+    workflow = Workflow()
+    responses = [httpx2.Response(200, json=completion("invalid"))] if retry else []
+    responses.append(httpx2.Response(200, json=completion(**metadata)))
+    if error is None:
+        asyncio.run(workflow.run(*responses))
+    else:
+        with pytest.raises(error):
+            asyncio.run(workflow.run(*responses))
+    assert len(workflow.requests) == len(responses)
+    assert workflow.client.is_closed
+
+
 @pytest.mark.parametrize(
     ("draft", "reason"),
     [

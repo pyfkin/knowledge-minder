@@ -368,6 +368,10 @@ def test_limit(flow: Workflow, length: bytes | None, size: int) -> None:
         "timeout_progress",
         "timeout_terminal",
         "deadline_between",
+        "deadline_close",
+        "deadline_limit",
+        "deadline_disconnect",
+        "deadline_cancel",
         "deadline_active",
         "suppressed_send",
         "early",
@@ -397,7 +401,17 @@ def test_lifecycle(
     closed = asyncio.Event()
     flow.responses = [answer(PRIMARY)]
     assert answers.SEND_TIMEOUT == 5
-    if case in {"late_workflow", "deadline_uncancel", "cleanup_deadline"}:
+    deadline_cleanup = case in {
+        "deadline_close",
+        "deadline_limit",
+        "deadline_disconnect",
+        "deadline_cancel",
+    }
+    if deadline_cleanup or case in {
+        "late_workflow",
+        "deadline_uncancel",
+        "cleanup_deadline",
+    }:
         flow.timeout = 1
     if case == "failed_error":
         del flow.texts[PRIMARY]
@@ -413,7 +427,7 @@ def test_lifecycle(
 
         async def aclose(self) -> None:
             closing.set()
-            if case.startswith("cleanup_"):
+            if case.startswith("cleanup_") or deadline_cleanup:
                 await release.wait()
             closed.set()
 
@@ -428,7 +442,7 @@ def test_lifecycle(
         flow.clients.append(client)
         return client
 
-    if case in {
+    if deadline_cleanup or case in {
         "provider",
         "external",
         "receive_failure",
@@ -561,6 +575,33 @@ def test_lifecycle(
                     release.set()
                 elif case == "deadline_uncancel":
                     advance(1.1)
+                elif deadline_cleanup:
+                    assert answers.CLEANUP_GRACE == 5
+                    advance(1.1)
+                    await closing.wait()
+                    assert not closed.is_set() and len(conn.attempts) == before
+                    advance(3)
+                    marker = asyncio.Event()
+                    asyncio.get_running_loop().call_later(0, marker.set)
+                    await marker.wait()
+                    assert not request.done() and not closed.is_set()
+                    if case == "deadline_close":
+                        release.set()
+                    else:
+                        if case == "deadline_disconnect":
+                            conn.incoming.put_nowait({"type": "http.disconnect"})
+                            await conn.exited.wait()
+                        elif case == "deadline_cancel":
+                            request.cancel()
+                            await conn.exited.wait()
+                            request.cancel()
+                            await asyncio.sleep(0)
+                        advance(2.1)
+                        done, _ = await asyncio.wait([request], timeout=1)
+                        if not done:
+                            release.set()
+                            await request
+                            pytest.fail("original cleanup grace exceeded")
                 elif case.startswith("deadline"):
                     deadlines[0].reschedule(asyncio.get_running_loop().time())
                 elif case.startswith("timeout"):
@@ -593,7 +634,12 @@ def test_lifecycle(
                                 await asyncio.sleep(0)
                         if case != "cleanup_limit":
                             release.set()
-            if case in {"external", "cleanup_cancel", "cleanup_twice"}:
+            if case in {
+                "external",
+                "cleanup_cancel",
+                "cleanup_twice",
+                "deadline_cancel",
+            }:
                 with pytest.raises(asyncio.CancelledError):
                     await request
             else:
@@ -642,13 +688,19 @@ def test_lifecycle(
         "database",
     }:
         assert closed.is_set()
-    if case == "cleanup_limit":
+    if case in {
+        "cleanup_limit",
+        "deadline_limit",
+        "deadline_disconnect",
+        "deadline_cancel",
+    }:
         assert "answer_cleanup_timeout" in caplog.text
         assert closing.is_set() and not closed.is_set()
     if case in {"normal", "failed_terminal", "timeout_terminal", "late_terminal"}:
         assert frames[-1]["body"].startswith(b"event: final\n")
         expected.append(frames[-1]["body"].decode())
-    if case == "deadline_between":
+    if case in {"deadline_between", "deadline_close"}:
+        assert closed.is_set()
         expected.append(error("deadline_exceeded"))
     if case == "failed_error":
         expected.append(error("primary_source_not_found"))

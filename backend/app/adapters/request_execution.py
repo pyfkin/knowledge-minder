@@ -65,7 +65,12 @@ class RequestExecutionController:
         self._sleep = sleep
         self._now = now
 
-    async def run[T](self, operation: Callable[[], Awaitable[T]]) -> T:
+    async def run[T](
+        self,
+        operation: Callable[[], Awaitable[T]],
+        *,
+        on_start: Callable[[float], None] | None = None,
+    ) -> T:
         if self._deadline is not None:
             raise ProviderBudgetExceeded("workflow_already_started")
         self._deadline = asyncio.get_running_loop().time() + self.policy.timeout_seconds
@@ -73,6 +78,8 @@ class RequestExecutionController:
         try:
             async with timeout:
                 self._timer = timeout
+                if on_start is not None:
+                    on_start(self._deadline)
                 result = await operation()
                 self.remaining()
                 return result

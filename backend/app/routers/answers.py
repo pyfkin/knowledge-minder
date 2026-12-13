@@ -111,10 +111,22 @@ class AnswerResponse(Response):
         self.question = request.question
         self.primary = UUID(request.primary_document_id)
         self.additional = tuple(map(UUID, request.additional_document_ids))
-        self.control = service.AnswerControl()
+        self.control = service.AnswerControl(self._watch_deadline)
+        self.expired: asyncio.Future[float] = asyncio.get_running_loop().create_future()
+        self.timer: asyncio.TimerHandle | None = None
         self.cleanup_until: float | None = None
         self.closed = False
         self.sending = False
+
+    def _watch_deadline(self, deadline: float) -> None:
+        def expire() -> None:
+            # The controller cancels work. Keep listening while it unwinds so
+            # a connected client can still receive a single deadline error.
+            if self.cleanup_until is None:
+                self.cleanup_until = deadline + CLEANUP_GRACE
+                self.expired.set_result(self.cleanup_until)
+
+        self.timer = asyncio.get_running_loop().call_at(deadline, expire)
 
     async def _deliver(
         self, send: Send, message: Message, *, terminal: bool = False
@@ -194,6 +206,9 @@ class AnswerResponse(Response):
                 if code == "internal_error":
                     logger.error("answer_workflow_failed")
                 body = frame("error", AnswerError(code=code))
+            finally:
+                if self.timer is not None:
+                    self.timer.cancel()
             await self._deliver(
                 send,
                 {"type": "http.response.body", "body": body, "more_body": False},
@@ -211,10 +226,13 @@ class AnswerResponse(Response):
         self._stop(workflow)
 
     def _stop(self, workflow: asyncio.Task[None]) -> float:
+        self.closed = True
         if self.cleanup_until is not None:
+            # A deadline error may already be in flight when the peer leaves.
+            if self.sending and not workflow.cancelling():
+                workflow.cancel()
             return self.cleanup_until
         self.cleanup_until = asyncio.get_running_loop().time() + CLEANUP_GRACE
-        self.closed = True
         self.control.stop_for_cleanup()
         if not workflow.done() and not workflow.cancelling():
             workflow.cancel()
@@ -227,15 +245,23 @@ class AnswerResponse(Response):
                 self._listen(receive, workflow), name="answer-listener"
             )
             tasks = (workflow, listener)
+            loop = asyncio.get_running_loop()
             try:
-                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                await asyncio.wait(
+                    (*tasks, self.expired), return_when=asyncio.FIRST_COMPLETED
+                )
+                if self.expired.done() and not any(task.done() for task in tasks):
+                    await asyncio.wait(
+                        tasks,
+                        timeout=self.expired.result() - loop.time(),
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
             finally:
                 until = self._stop(workflow)
                 if not listener.done() and not listener.cancelling():
                     listener.cancel()
                 # Keep TaskGroup from issuing another cancel while resources
                 # close. Repeated parent cancellation never renews this grace.
-                loop = asyncio.get_running_loop()
                 interrupted = None
                 while any(not task.done() for task in tasks):
                     remaining = until - loop.time()

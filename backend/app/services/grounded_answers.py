@@ -30,7 +30,8 @@ from app.services.source_tools import execute_tool
 class AnswerControl:
     """Request-local access to the active workflow for a cancelling caller."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_start: Callable[[float], None]) -> None:
+        self.on_start = on_start
         self.execution: RequestExecutionController | None = None
 
     def stop_for_cleanup(self) -> None:
@@ -138,7 +139,9 @@ async def answer_question(
         if control is not None:
             control.execution = execution
         try:
-            return await execution.run(run)
+            return await execution.run(
+                run, on_start=control.on_start if control else None
+            )
         finally:
             if control is not None:
                 control.execution = None
