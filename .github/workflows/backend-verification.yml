@@ -1,0 +1,58 @@
+name: Backend verification
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-verification:
+    name: Backend verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10"
+          enable-cache: "false"
+          checksum: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+
+      - name: Check uv version and install CPython
+        run: |
+          uv_version="$(uv --version)"
+          printf '%s\n' "$uv_version"
+          if [[ "$uv_version" != "uv 0.13.10" && "$uv_version" != "uv 0.13.10 "* ]]; then
+            echo "Expected uv 0.13.10"
+            exit 1
+          fi
+          uv python install 3.14.10
+
+      - name: Install locked backend dependencies
+        run: uv sync --locked --directory backend
+
+      - name: Run offline backend verification
+        run: |
+          python_version="$(./backend/.venv/bin/python -I -S -B --version)"
+          printf '%s\n' "$python_version"
+          if [[ "$python_version" != "Python 3.14.10" ]]; then
+            echo "Expected CPython 3.14.10"
+            exit 1
+          fi
+          ./backend/.venv/bin/python -I -S -B backend/verify.py

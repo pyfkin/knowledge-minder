@@ -8,7 +8,7 @@ Knowledge base documents can become outdated or contradict one another. When ans
 
 ## Project status
 
-The repository provides a FastAPI backend with a liveness endpoint, document creation and retrieval backed by PostgreSQL, automated application checks, and Docker Compose configuration for local PostgreSQL. The SQL migration command creates the initial `documents` schema. PostgreSQL integration tests cover the migration workflow and document persistence. Grounded answers are available internally. The answer API and documentation analysis remain planned.
+The FastAPI backend provides a liveness endpoint, PostgreSQL-backed document creation and retrieval, and [grounded answers over HTTP](#streaming-an-answer) with source citations. The repository includes SQL migrations, Docker Compose configuration for local PostgreSQL, and automated backend checks. Documentation analysis remains planned.
 
 ## Five-week course roadmap
 
@@ -96,17 +96,35 @@ The command needs no dependency synchronization, external network access, Docker
 
 Use the reported step, actual exit code, and available counts or rule and location to investigate failures. The runner omits raw tool output, source snippets, and exception messages. For a preparation or launch failure, check the selected interpreter, installed tools, and access to a writable temporary directory outside the checkout. Obtain approval for any dependency or environment changes under the [Dependency Approval Gate](AGENTS.md#dependency-approval-gate).
 
-### Grounded-answer adapter
+### Backend CI
 
-The backend includes an isolated OpenAI-compatible Chat Completions adapter for
-Ollama. Existing application startup, health and document operations require no
-provider configuration. The [internal workflow](context/specs/06-document-context-and-safe-tool-calling.md) exposes
-`app.services.grounded_answers.answer_question` to Python callers.
+The [backend verification workflow](.github/workflows/backend-verification.yml) configures one GitHub-hosted `ubuntu-24.04` job with a 15-minute timeout. It runs on pull requests targeting `main` and pushes to `main`. Manual dispatch is available once the workflow exists on the default branch. The workflow pins both actions by commit SHA, uses read-only repository contents permissions, disables checkout credential persistence, and disables Actions dependency caching.
+
+Provisioning uses the network to install uv 0.13.10 with an explicit archive checksum, install CPython 3.14.10, and synchronize locked runtime and development dependencies. The job reports the actual uv and verification interpreter versions and checks them against the approved versions. These commands run from the repository root.
+
+```sh
+uv python install 3.14.10
+uv sync --locked --directory backend
+./backend/.venv/bin/python -I -S -B backend/verify.py
+```
+
+The final command runs in a separate verification step and needs no application secrets, PostgreSQL, Ollama, or external services. The hosted runner retains network access. Hosted Linux CI execution is pending.
+
+### Grounded-answer workflow
+
+`POST /api/v1/answers` uses the [grounded-answer workflow](context/specs/06-document-context-and-safe-tool-calling.md).
+The backend sends non-streaming OpenAI-compatible Chat Completions requests to
+Ollama for planning and final generation. It sends SSE progress and a validated
+terminal result to the HTTP client. Application startup, health, and document
+operations require no provider configuration.
 
 The current verified target is Ollama 0.40.22 at `http://127.0.0.1:11434/v1` with
 `qwen3:4b-instruct` (KM-010 model ID `0edcdef34593`). The
 [environment template](.env.example) lists the optional settings. Process
-environment values take precedence over the repository-root dotenv file.
+environment values take precedence over the repository-root dotenv file. For
+local answer requests, start PostgreSQL, apply migrations, make the configured
+model available on local Ollama, and start the backend on loopback. Local Ollama
+uses an empty `LLM_API_KEY` by default.
 Use controlled local deployment and synthetic data. Keep
 `PYDANTIC_SETTINGS_DEBUG` disabled and the `httpx2` and `httpcore2` logging
 levels at WARNING or higher. External disclosure requires separate authorization.
@@ -124,16 +142,16 @@ offers exist, the planner sees ordered IDs and title prefixes (128 bytes each).
 It may request one excerpt through `get_source_excerpt`. The service fits the
 primary and additional prefixes (up to 1,024 and 512 bytes) to the serialized
 requests. A continuation that cannot retain disclosed evidence and history
-fails locally. The integrated live tool workflow still requires verification.
+fails locally.
 
-The [KM-011 specification](context/specs/05-llm-adapter-and-structured-outputs.md) defines the request contract and offline acceptance cases. Live compatibility with the generated schema was verified
-on Ollama 0.40.22 using a representative synthetic fixture. Cold-start reliability and production-only installation remain unverified.
+The [KM-011 specification](context/specs/05-llm-adapter-and-structured-outputs.md) defines the request contract and offline acceptance cases. KM-011 verified live schema compatibility on Ollama 0.40.22 with a synthetic fixture. In the accepted KM-012 internal workflow run, the planner naturally selected the read tool and the validated answer cited the additional source. That run took 13,432 ms and reported two provider requests and 808 total tokens. Cold-start behavior, the full context envelope, and production-only installation remain unverified.
 
 #### Streaming an answer
 
 Use Fetch or another streaming POST client with `POST /api/v1/answers` and
 `Content-Type: application/json`. The controlled caller must already be
-authorized for every ID. Example request with synthetic IDs
+authorized for every ID. Create synthetic documents through the document API
+and substitute their returned UUIDs for the examples below.
 
 ```json
 {
@@ -163,8 +181,15 @@ after HTTP 200. See the [event and error tables](context/specs/07-sse-and-http-a
 Each send has a five-second timeout. Progress consumes workflow time.
 EOF without a complete terminal event is incomplete. Do not infer success
 or resubmit automatically. There are no heartbeats or replay. Offline tests
-use direct ASGI calls and mock provider transport. Comprehensive live HTTP
-verification and CI integration are deferred to KM-014.
+use direct ASGI calls and mock provider transport. Proxies may buffer SSE or
+close idle streams. Disconnect detection cancels local work. Provider GPU
+inference cessation requires separate evidence. The endpoint lacks
+authentication and tenant isolation. Restrict access to controlled callers and
+keep stream payloads out of logs and caches.
+
+### Homework 5 release verification
+
+The [KM-014 specification](context/specs/08-ci-and-release-verification.md) defines release acceptance. Final local Windows verification, the disposable PostgreSQL suite, and the full Homework 5 security review are pending for this revision. Live HTTP verification with real Uvicorn, disposable PostgreSQL, and local Ollama is also pending, including incremental SSE, a real-network disconnect, and context-envelope measurements. Record these results and the hosted Linux run separately when they occur.
 
 ### Extended verification
 
@@ -173,7 +198,7 @@ The local command excludes the four procedures below. Report their results separ
 - Run [PostgreSQL integration tests](#postgresql-integration-tests) against a disposable instance with an explicit `KM_TEST_POSTGRES_DSN`.
 - Follow the [KM-008 extended SAST procedure](context/specs/03-security-baseline-and-guardrails.md#static-analysis) for an independent Ruff security scan that bypasses configured exclusions and inline suppressions.
 - Follow the [KM-008 dependency audit procedure](context/specs/03-security-baseline-and-guardrails.md#dependency-audit) only with separate approval for advisory queries.
-- Follow the [KM-009 PR secret-pattern review](context/specs/04-verification-and-engineering-constraints.md#full-pr-secret-pattern-review) for the complete local Homework #4 change set. Review path metadata before content and report findings without matched values.
+- Apply the [KM-009 secret-pattern procedure](context/specs/04-verification-and-engineering-constraints.md#full-pr-secret-pattern-review) to the complete Homework 5 PR range and relevant feature-branch commits, using the base defined in the [KM-014 release security requirements](context/specs/08-ci-and-release-verification.md#release-security-and-documentation). Review path metadata before content and report findings without matched values.
 
 On 2026-12-07, the KM-008 audit used `uv 0.13.10` with OSV for Windows x64 and CPython 3.14.10. It reported 40 audited packages against 39 expected for that target, zero reported vulnerabilities, zero reported adverse statuses, and exit 0. The exact audited dependency set and response completeness remain unverified. R-04 remains **UNRESOLVED**, and the verification limitation was explicitly accepted for this educational milestone.
 
