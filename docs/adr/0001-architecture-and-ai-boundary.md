@@ -21,9 +21,9 @@ The product specification calls for answers grounded in documents with source ci
 Keep the layered backend and introduce a small, isolated `app.domain` package.
 Move existing document text rules there and call them from the request validators.
 Keep `app.services.documents` outside the domain core with its existing PostgreSQL, settings and schema dependencies.
-Define an async `GroundedAnswerGenerator` port for a question and selected excerpts.
-Return a candidate answer and cited document IDs using standard-library types.
-Keep provider configuration and credentials in future adapter wiring.
+Define an async `GroundedAnswerGenerator` port that accepts an immutable question and evidence context.
+Return a five-field candidate using standard-library types and enforce citation membership and status invariants in the domain.
+Keep provider settings, wire validation and HTTP outside the domain. The composition boundary owns one HTTP client and request execution controller per workflow.
 Treat questions, excerpt text and generated candidates as untrusted data.
 Keep authorization and decisions about external actions in application code.
 Exercise the port with a deterministic fake in a contract and structural typing test.
@@ -32,8 +32,9 @@ Exercise the port with a deterministic fake in a contract and structural typing 
 
 The document API uses an independently testable core rule set.
 Existing services retain their concrete PostgreSQL dependency.
-A future adapter can implement the port with provider-specific behavior at the edge.
+The [KM-011 adapter](../../context/specs/05-llm-adapter-and-structured-outputs.md) implements the port at the provider boundary. The [KM-012 workflow](../../context/specs/06-document-context-and-safe-tool-calling.md) implements internal orchestration with optional source planning and one authorized tool read. The [KM-013 answer endpoint](../../context/specs/07-sse-and-http-api-integration.md) exposes the workflow through HTTP POST with awaited progress and a validated final answer over SSE.
 Import contracts enforce static dependencies against a named set of external packages.
+Persistence excludes adapter imports and HTTPX2 alongside its existing forbidden dependencies.
 The denylist covers those packages. A universal restriction to the standard library and runtime controls require separate mechanisms.
 
 ## Rejected Alternatives
