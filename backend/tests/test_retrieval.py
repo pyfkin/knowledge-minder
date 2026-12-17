@@ -495,6 +495,10 @@ def test_invalid_embedding_config_does_not_affect_health_or_openapi(monkeypatch)
     with TestClient(app) as client:
         assert client.get("/health").json() == {"status": "ok"}
         schema = client.get("/openapi.json").json()
+        v2 = schema["paths"].pop("/api/v2/answers")["post"]
+        assert v2["responses"]["200"]["content"].keys() == {"text/event-stream"}
+        request = schema["components"]["schemas"].pop("RagAnswerRequest")
+        assert "service_name" in request["required"]
         assert "service_name" not in json.dumps(schema)
         assert not any("embed" in path for path in schema["paths"])
 

@@ -5,10 +5,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from test_migrations import isolated_schema
+from test_rag_answers import CHUNK, DATA, RagConnection, RagFlow
 
 from app.database.migrate import MIGRATIONS_DIR, apply_migrations
 from app.database.retrieval import CandidateReader
 from app.domain.retrieval import ACTIVE_PROFILE, SearchQuery, content_hash
+from app.services import rag_answers as rag_service
 
 pytestmark = pytest.mark.postgres
 PROFILE = ACTIVE_PROFILE.profile_hash
@@ -68,6 +70,79 @@ async def publish_chunks(connection, document_id, profile, title, content, chunk
 
 def chunk_ids(candidates):
     return [chunk.chunk_id for chunk in candidates]
+
+
+def test_v2_workflow_discloses_only_scoped_indexed_chunks(
+    postgres_dsn, connect_to_test_database, monkeypatch
+):
+    import json
+
+    flow = RagFlow(monkeypatch)
+
+    async def verify():
+        async with (
+            connect_to_test_database(postgres_dsn) as owner,
+            isolated_schema(owner) as schema,
+        ):
+            await apply_migrations(owner, MIGRATIONS_DIR)
+            eligible = await indexed_document(
+                owner, "guides", PROFILE, [(CHUNK, "scope", "eligible", NEAR)]
+            )
+            excluded = []
+            for idx, (name, profile) in enumerate(
+                [
+                    ("guides", PROFILE),
+                    ("other", PROFILE),
+                    ("guides", "0" * 64),
+                    (None, PROFILE),
+                ]
+            ):
+                excluded.append(
+                    await indexed_document(
+                        owner,
+                        name,
+                        profile,
+                        [(UUID(int=idx + 100), "scope", "excluded", VECTOR)],
+                    )
+                )
+
+            @asynccontextmanager
+            async def connect():
+                async with connect_to_test_database(postgres_dsn) as reader:
+                    await reader.fetchval(
+                        "SELECT set_config('search_path', $1, false)", schema
+                    )
+                    yield reader
+
+            monkeypatch.setattr(
+                rag_service, "CandidateReader", lambda: CandidateReader(connect)
+            )
+            authorized = [str(eligible), *(str(value) for value in excluded[1:])]
+            monkeypatch.setenv("RAG_ALLOWED_DOCUMENT_IDS", json.dumps(authorized))
+            conn = RagConnection(
+                "2.4",
+                json.dumps(
+                    DATA | {"question": "scope", "document_ids": authorized}
+                ).encode(),
+            )
+            await conn.run()
+            assert conn.attempts[-1]["more_body"] is False
+            event, data = conn.attempts[-1]["body"].splitlines()[:2]
+            assert event == b"event: final"
+            assert json.loads(data.removeprefix(b"data: "))["citations"] == [
+                {"chunk_id": str(CHUNK), "document_id": str(eligible)}
+            ]
+            (body,) = flow.payloads()
+            assert json.loads(body["messages"][1]["content"])["chunks"] == [
+                {
+                    "chunk_id": str(CHUNK),
+                    "context_header": "scope",
+                    "content": "eligible",
+                }
+            ]
+            assert all(client.is_closed for client in flow.clients)
+
+    asyncio.run(verify())
 
 
 def test_channel_order_predicates_caps_and_lexemes(

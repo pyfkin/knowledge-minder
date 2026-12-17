@@ -28,6 +28,24 @@ async def retrieve_chunks(
     retriever: RetrieverPort,
     limit: int = 3,
 ) -> tuple[RetrievedChunk, ...]:
+    query = authorized_search_query(
+        question=question,
+        service_name=service_name,
+        document_ids=document_ids,
+        allowed_document_ids=allowed_document_ids,
+        limit=limit,
+    )
+    return await retriever.retrieve(query=query)
+
+
+def authorized_search_query(
+    *,
+    question: str,
+    service_name: str,
+    document_ids: tuple[UUID, ...],
+    allowed_document_ids: frozenset[UUID],
+    limit: int = 3,
+) -> SearchQuery:
     if (
         type(document_ids) is not tuple
         or not 1 <= len(document_ids) <= 6
@@ -38,7 +56,7 @@ async def retrieve_chunks(
         raise AnswerInputInvalid("source_not_allowed")
 
     try:
-        query = SearchQuery(
+        return SearchQuery(
             text=question,
             service_name=service_name,
             document_ids=tuple(dict.fromkeys(document_ids)),
@@ -47,7 +65,6 @@ async def retrieve_chunks(
         )
     except ValueError:
         raise AnswerInputInvalid("invalid_search_query") from None
-    return await retriever.retrieve(query=query)
 
 
 class HybridRetriever:

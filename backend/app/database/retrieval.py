@@ -12,6 +12,7 @@ from app.domain.grounded_answers import SourceRetrievalFailed
 from app.domain.retrieval import SearchQuery
 
 _CANDIDATE_LIMIT = 20
+_READ_FAILURES = (*DATABASE_FAILURES, ValueError, SettingsError, SourceRetrievalFailed)
 _SCOPED_CHUNKS = """
 SELECT c.id, c.document_id, c.ordinal, c.context_header, c.content
 FROM document_chunks AS c
@@ -69,6 +70,9 @@ class CandidateReader:
         scope = (query.document_ids, query.service_name, query.profile_hash)
         vector = json.dumps(embedding, separators=(",", ":"), allow_nan=False)
         cancellation: asyncio.CancelledError | None = None
+        primary: SourceRetrievalFailed | None = None
+        task = asyncio.current_task()
+        cancellations = task.cancelling() if task is not None else 0
         try:
             async with self._connect() as connection:
                 try:
@@ -87,20 +91,26 @@ class CandidateReader:
                             # Abort without waiting for a rollback round trip.
                             connection.terminate()
                             raise
+                        except _READ_FAILURES as error:
+                            primary = (
+                                error
+                                if isinstance(error, SourceRetrievalFailed)
+                                else SourceRetrievalFailed("hybrid_read_failed")
+                            )
+                            raise primary from None
                 except asyncio.CancelledError as error:
                     if cancellation is None:
                         cancellation = error
                         connection.terminate()
                     raise
-        except (
-            *DATABASE_FAILURES,
-            ValueError,
-            SettingsError,
-            SourceRetrievalFailed,
-        ) as error:
+        except _READ_FAILURES as error:
             # Transaction and connection cleanup can fail after cancellation.
             if cancellation is not None:
                 raise cancellation from None
+            if task is not None and task.cancelling() > cancellations:
+                raise asyncio.CancelledError from None
+            if primary is not None:
+                raise primary from None
             if isinstance(error, SourceRetrievalFailed):
                 raise
             raise SourceRetrievalFailed("hybrid_read_failed") from None
@@ -115,9 +125,12 @@ class CandidateReader:
 
 
 def _decode_candidate(row) -> ChunkCandidate:
+    chunk_id, document_id = row["id"], row["document_id"]
+    if not isinstance(chunk_id, UUID) or not isinstance(document_id, UUID):
+        raise TypeError("invalid_candidate_id")
     return ChunkCandidate(
-        row["id"],
-        row["document_id"],
+        UUID(bytes=chunk_id.bytes),
+        UUID(bytes=document_id.bytes),
         row["ordinal"],
         row["context_header"],
         row["content"],

@@ -2,13 +2,15 @@ import re
 from ipaddress import ip_address
 from logging import WARNING, getLogger
 from pathlib import Path
+from typing import Annotated
 from unicodedata import category
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
-from app.domain.grounded_answers import AnswerConfigurationInvalid
+from app.domain.grounded_answers import UUID_PATTERN, AnswerConfigurationInvalid
 
 DEFAULT_POSTGRES_PORT = 5432
 
@@ -174,3 +176,20 @@ def load_embedding_settings() -> EmbeddingSettings:
         return EmbeddingSettings()
     except ValidationError, SettingsError, OSError, UnicodeError:
         raise AnswerConfigurationInvalid("invalid_embedding_settings") from None
+
+
+class RagSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="RAG_", hide_input_in_errors=True, strict=True
+    )
+
+    allowed_document_ids: list[Annotated[str, Field(pattern=UUID_PATTERN)]] = Field(
+        min_length=1
+    )
+
+
+def load_rag_document_scope() -> frozenset[UUID]:
+    try:
+        return frozenset(UUID(value) for value in RagSettings().allowed_document_ids)
+    except ValidationError, SettingsError, ValueError:
+        raise AnswerConfigurationInvalid("invalid_rag_scope") from None

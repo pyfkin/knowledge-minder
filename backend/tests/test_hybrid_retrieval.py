@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
 import pytest
+from asyncpg.pgproto.pgproto import UUID as AsyncpgUUID  # type: ignore[import-untyped]
 
 from app.database.retrieval import CandidateReader, ChunkCandidate
 from app.domain.grounded_answers import (
@@ -157,6 +158,60 @@ def test_rrf_one_channel(semantic, lexical):
     assert [(chunk.chunk_id, chunk.score) for chunk in result] == [
         (UUID(int=1), 1 / 61)
     ]
+
+
+@pytest.mark.parametrize(
+    ("invalid_field", "invalid_value"),
+    [
+        (None, None),
+        ("id", str(UUID(int=4))),
+        ("id", UUID(int=4).bytes),
+        ("id", None),
+        ("document_id", str(DOC)),
+        ("document_id", DOC.bytes),
+        ("document_id", None),
+    ],
+)
+def test_candidate_reader_normalizes_driver_uuids(invalid_field, invalid_value):
+    chunk_id = UUID(int=4)
+    row = {
+        "id": AsyncpgUUID(str(chunk_id)),
+        "document_id": AsyncpgUUID(str(DOC)),
+        "ordinal": 0,
+        "context_header": "heading",
+        "content": "body",
+    }
+    if invalid_field is not None:
+        row[invalid_field] = invalid_value
+    connection = Mock(fetch=AsyncMock(side_effect=[[row], [row]]))
+
+    @asynccontextmanager
+    async def transaction(**_options):
+        yield
+
+    @asynccontextmanager
+    async def connect():
+        yield connection
+
+    connection.transaction = transaction
+    retriever = HybridRetriever(
+        embedder=Mock(embed=AsyncMock(return_value=(VECTOR,))),
+        reader=CandidateReader(connect),
+    )
+    if invalid_field is not None:
+        with pytest.raises(SourceRetrievalFailed, match="^invalid_hybrid_result$"):
+            asyncio.run(retriever.retrieve(query=QUERY))
+        return
+
+    (chunk,) = asyncio.run(retriever.retrieve(query=QUERY))
+    assert type(chunk.chunk_id) is UUID and chunk.chunk_id == chunk_id
+    assert type(chunk.document_id) is UUID and chunk.document_id == DOC
+    assert (chunk.ordinal, chunk.context_header, chunk.content) == (
+        0,
+        "heading",
+        "body",
+    )
+    assert chunk.score == 2 / 61
 
 
 @pytest.mark.parametrize(

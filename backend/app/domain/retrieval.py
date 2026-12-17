@@ -8,6 +8,8 @@ from uuid import UUID
 
 from app.domain.documents import require_nonblank, require_valid_text
 
+SERVICE_NAME_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,63}$"
+
 
 def _text(value: str, cap: int, *, blank: bool = False) -> None:
     if type(value) is not str or len(value) > cap:
@@ -36,7 +38,7 @@ class SearchQuery:
         _text(self.text, 384)
         _hash(self.profile_hash)
         if type(self.service_name) is not str or not re.fullmatch(
-            "[a-z0-9][a-z0-9._-]{0,63}", self.service_name
+            SERVICE_NAME_PATTERN, self.service_name
         ):
             raise ValueError("invalid_service")
         ids = self.document_ids

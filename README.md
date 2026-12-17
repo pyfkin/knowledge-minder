@@ -250,11 +250,31 @@ The [Compose service](compose.yaml) publishes PostgreSQL on `127.0.0.1` and stor
 
 ### Retrieval foundation
 
-[KM-015](context/specs/09-retrieval-contracts-and-postgresql-foundation.md) adds ports and storage for later indexing and search. No retrieval endpoint or indexing command is available yet. The v1 workflow does not load embedding settings.
+[KM-015](context/specs/09-retrieval-contracts-and-postgresql-foundation.md) defines the retrieval ports, storage, and embedding contract used by indexing and v2 answers. The v1 workflow does not load embedding settings.
 
 The embedding owner resolves `EMBEDDING_BASE_URL` lazily (environment before root dotenv, default `http://127.0.0.1:11434`). Use a numeric HTTP loopback origin without a path prefix. Open a separate `make_embedding_http_client` context and call the adapter inside one `RequestExecutionController(RequestPolicy(), max_attempts=4, outstanding=2).run(...)` per standalone batch. The 180-second deadline includes inventory, embedding and retries. No generation credentials are needed.
 
 Keep `qwen3-embedding:0.6b-q8_0` at the [approved digest](context/specs/09-retrieval-contracts-and-postgresql-foundation.md#embedding-identity-and-input) and Q8_0. Each batch checks the local tag before sending inputs. Stop indexing and serving during model changes since POST cannot attest the digest. Provide enough runtime context for complete inputs (4,096 tokens recommended). Truncation is disabled. Maximum batches, production resource use and end-to-end performance remain unverified. Verify runtime compatibility before updates. Changes to model identity, formatting, chunking or normalization require a new profile and reindex. Changing dimensions also requires a forward migration.
+
+### Grounded RAG answers over SSE
+
+`POST /api/v2/answers` accepts JSON with `question`, `service_name`, and one
+to six `document_ids`. Set the process environment variable
+`RAG_ALLOWED_DOCUMENT_IDS` to a JSON array of operator-approved document UUID
+strings. This scope applies to the controlled-caller environment. The service
+key further filters eligible indexed documents. The operator assigns service
+keys and indexes documents before serving answers.
+
+Use a streaming POST client such as Fetch. Progress runs through `preparing`,
+`retrieving`, and `generating` when generation is needed. A `final` event
+contains `answer`, `citations` (chunk and document UUID pairs),
+`insufficient_evidence`, `reasoning`, and `missing_information`. Successful
+empty retrieval returns an abstention without generation. A nonempty result
+with no whole chunk fitting the provider body limit ends in `input_too_large`.
+Chunk IDs refer to the retrieval snapshot and may change on index replacement.
+EOF without a complete `final` or `error` event is incomplete. See the
+[v2 contract](context/specs/12-grounded-rag-answers-and-sse.md) for request
+bounds, event framing, and failure semantics.
 
 ### Index existing documents
 
