@@ -28,7 +28,7 @@ The roadmap describes planned course milestones. W1–W2 cover the engineering f
 | --- | --- |
 | Frontend | React, TypeScript, Ant Design, Vite |
 | Backend | CPython 3.14.10, uv, FastAPI, Pydantic, Pydantic Settings, Uvicorn |
-| Database | PostgreSQL 17.12, Docker Compose, asyncpg, SQL migrations |
+| Database | PostgreSQL 17, pgvector 1.0.0, Docker Compose, asyncpg, SQL migrations |
 | Backend verification | pytest, FastAPI TestClient with httpx2, Ruff, mypy, Import Linter |
 | Frontend verification | Vitest, React Testing Library, ESLint, TypeScript compiler |
 
@@ -238,7 +238,7 @@ With real credentials, keep `PYDANTIC_SETTINGS_DEBUG` disabled and the `pydantic
 if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 ```
 
-After configuring `.env`, validate and start the service.
+For an existing cluster, first follow the [replacement safeguards](#provision-postgresql-for-retrieval). After configuring `.env`, validate and start the service.
 
 ```powershell
 docker --context desktop-linux compose --env-file .env config --quiet
@@ -248,9 +248,42 @@ docker --context desktop-linux compose --env-file .env ps db
 
 The [Compose service](compose.yaml) publishes PostgreSQL on `127.0.0.1` and stores data in the `postgres-data` named volume. To stop the service and retain its data, run `docker --context desktop-linux compose --env-file .env stop db`. Use the `up` command above to start it again. The image uses `POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD` when initializing an empty volume. Existing database roles and passwords are managed inside PostgreSQL.
 
+### Retrieval foundation
+
+[KM-015](context/specs/09-retrieval-contracts-and-postgresql-foundation.md) adds ports and storage for later indexing and search. No retrieval endpoint or indexing command is available yet. The v1 workflow does not load embedding settings.
+
+The embedding owner resolves `EMBEDDING_BASE_URL` lazily (environment before root dotenv, default `http://127.0.0.1:11434`). Use a numeric HTTP loopback origin without a path prefix. Open a separate `make_embedding_http_client` context and call the adapter inside one `RequestExecutionController(RequestPolicy(), max_attempts=4, outstanding=2).run(...)` per standalone batch. The 180-second deadline includes inventory, embedding and retries. No generation credentials are needed.
+
+Keep `qwen3-embedding:0.6b-q8_0` at the [approved digest](context/specs/09-retrieval-contracts-and-postgresql-foundation.md#embedding-identity-and-input) and Q8_0. Each batch checks the local tag before sending inputs. Stop indexing and serving during model changes since POST cannot attest the digest. Provide enough runtime context for complete inputs (4,096 tokens recommended). Truncation is disabled. Maximum batches, production resource use and end-to-end performance remain unverified. Verify runtime compatibility before updates. Changes to model identity, formatting, chunking or normalization require a new profile and reindex. Changing dimensions also requires a forward migration.
+
+### Provision PostgreSQL for retrieval
+
+The linux/amd64 image is `pgvector/pgvector:1.0.0-pg17-bookworm@sha256:35519c3e550002c96a1365dbca74da31f128f3fa26000fd69ed86f53c414b389`. Before **any existing development replacement**, obtain separate approval, confirm the cluster system identifier, database, schema versions, document count, mounted volume identity and backup and restore plan. Stop on mismatch. Reuse the same volume at `/var/lib/postgresql/data`. Never initialize over data or remove the volume. Recheck identity, versions and counts after replacement and migrations, then perform [connectivity and restart verification](#connectivity-and-restart-verification). An image rollback cannot undo SQL changes.
+
+Before migrations, an administrator runs [provision_vector.sql](backend/provision_vector.sql) in each target UTF-8 database with psql error-stop enabled. It requires administrator ownership of `km_extensions`, excludes public access and checks vector 1.0.0 in that schema on every run. Investigate any mismatch before continuing. Use separate restricted roles. Compose initialization credentials create an administrator on a new cluster. Supply restricted process settings for the CLI and runtime instead. Adapt the following example to existing role and application schema names.
+
+```sql
+-- Before migration
+GRANT USAGE ON SCHEMA km_extensions TO km_migrator, km_app, km_writer;
+GRANT USAGE, CREATE ON SCHEMA km TO km_migrator;
+GRANT USAGE ON SCHEMA km TO km_app, km_writer;
+ALTER ROLE km_migrator SET search_path TO km;
+ALTER ROLE km_app SET search_path TO km;
+ALTER ROLE km_writer SET search_path TO km;
+
+-- After migration
+GRANT SELECT, INSERT ON km.documents TO km_app;
+GRANT SELECT, UPDATE (service_name) ON km.documents TO km_writer;
+GRANT SELECT, INSERT, DELETE ON km.document_indexes, km.document_chunks TO km_writer;
+```
+
+The migrator must own the existing `documents` table or have equivalent rights. For an existing `schema_migrations` table, grant the migrator SELECT and INSERT on that table. Only the administrator may create extension objects. Check effective privileges including inherited grants. Neither restricted role needs database CREATE or extension schema CREATE. The writer's column UPDATE permits row locking and service assignment. Assign a lowercase ASCII service key using bound parameters in `UPDATE km.documents SET service_name = $1 WHERE id = $2::uuid`. Existing NULL values match no service. Assignment grants no document access. Keep service metadata outside the HTTP API.
+
+Grant any title/content updater DELETE and SELECT on the index parent for invoker-rights invalidation. Actual source changes delete the parent and cascade to chunks in the same transaction. Use `$1::text::km_extensions.vector` and `OPERATOR(km_extensions.<=>)`. Future writers must lock and reread the source after embedding, verify profile and fingerprint, and replace the complete contiguous set atomically. Count bounds alone cannot guarantee completeness.
+
 ### Apply SQL migrations
 
-With the intended local PostgreSQL instance running, run the migration command from the repository root.
+After [extension provisioning](#provision-postgresql-for-retrieval), with the intended local PostgreSQL instance running, run the migration command from the repository root.
 
 ```powershell
 uv run --locked --directory backend python -m app.database.migrate
@@ -264,23 +297,21 @@ Run only one migration process at a time. Keep applied files immutable and add a
 
 ### PostgreSQL integration tests
 
-Run the following PowerShell block from the repository root with Docker Desktop running. It creates a disposable PostgreSQL 17.12 container with an ephemeral loopback port and in-memory storage. The tests require an explicit `KM_TEST_POSTGRES_DSN` and verify the database name is `knowledge_minder_test` before creating schemas. These checks do not establish that the PostgreSQL instance is disposable. Use only an instance provisioned for this test run. The temporary administrator creates a separate role for the CLI test. The block stops only its own container, which Docker removes automatically. The unique pytest temporary directory (`$testScratch`) is retained for diagnostics.
+Only after separate operational approval, run the following PowerShell block from the repository root with Docker Desktop running and the pinned image already present. It creates a disposable PostgreSQL 17 container with an ephemeral loopback port and in-memory storage. The tests require an explicit `KM_TEST_POSTGRES_DSN` and verify the database name is `knowledge_minder_test` before creating schemas. These checks do not establish that the PostgreSQL instance is disposable. Use only an instance provisioned for this test run. The temporary administrator creates a separate role for the CLI test. The block stops only its own container, which Docker removes automatically. The provisioning failure tests temporarily relocate and drop the extension with CASCADE inside rolled-back transactions on this disposable database only. Approval must include these fixtures. Run serially. Require zero skips, successful scratch cleanup and confirmed container removal.
 
 ```powershell
 $testContainer = 'knowledge-minder-test-' + [guid]::NewGuid().ToString('N')
 $testPassword = [guid]::NewGuid().ToString('N')
 $previousPassword = $env:POSTGRES_PASSWORD
 $previousDsn = $env:KM_TEST_POSTGRES_DSN
-$testScratch = Join-Path ([System.IO.Path]::GetTempPath()) $testContainer
-if (Test-Path -LiteralPath $testScratch) { throw 'Test directory already exists' }
 $created = $false
 $failed = $false
 try {
     try {
         $env:POSTGRES_PASSWORD = $testPassword
-        docker --context desktop-linux run --detach --rm --name $testContainer `
+        docker --context desktop-linux run --pull never --platform linux/amd64 --detach --rm --name $testContainer `
             --publish 127.0.0.1::5432 --tmpfs /var/lib/postgresql/data `
-            --env POSTGRES_DB=knowledge_minder_test --env POSTGRES_PASSWORD postgres:17.12-bookworm
+            --env POSTGRES_DB=knowledge_minder_test --env POSTGRES_PASSWORD pgvector/pgvector:1.0.0-pg17-bookworm@sha256:35519c3e550002c96a1365dbca74da31f128f3fa26000fd69ed86f53c414b389
         if ($LASTEXITCODE -ne 0) { throw 'Could not start test PostgreSQL' }
         $created = $true
     } finally {
@@ -307,7 +338,51 @@ try {
     }
     $testPort = $Matches[1]
     $env:KM_TEST_POSTGRES_DSN = "postgresql://postgres:${testPassword}@127.0.0.1:$testPort/knowledge_minder_test"
-    uv run --locked --directory backend python -m pytest tests -m postgres --basetemp $testScratch -p no:cacheprovider
+    Get-Content -Raw -LiteralPath .\backend\provision_vector.sql |
+        docker --context desktop-linux exec -i $testContainer psql -X -q -v ON_ERROR_STOP=1 -U postgres -d knowledge_minder_test
+    if ($LASTEXITCODE -ne 0) { throw 'Vector provisioning failed' }
+
+    @'
+import os, subprocess, sys, tempfile
+from pathlib import Path
+source = Path("backend").resolve(strict=True)
+sys.path.insert(0, str(source))
+import verify
+if Path(verify.__file__).resolve() != source / "verify.py":
+    raise SystemExit("Unexpected verification module")
+with tempfile.TemporaryDirectory(prefix="km-postgres-") as directory:
+    root = Path(directory).resolve()
+    if root.is_relative_to(source.parent):
+        raise SystemExit("Invalid temporary root")
+    backend = root / "backend"
+    backend.mkdir()
+    verify.copy_sources(source, backend)
+    (backend / "provision_vector.sql").write_bytes((source / "provision_vector.sql").read_bytes())
+    env = verify.child_environment(root)
+    env["KM_TEST_POSTGRES_DSN"] = os.environ["KM_TEST_POSTGRES_DSN"]
+    python = [sys.executable, "-I", "-B", "-X", "utf8", "-c"]
+    code = """
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path.cwd()))
+import app, pytest, asyncpg
+if Path(app.__file__).resolve() != Path.cwd() / 'app/__init__.py':
+    raise SystemExit(2)
+for module in (pytest, asyncpg):
+    if not Path(module.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
+        raise SystemExit(2)
+sys.exit(pytest.main(['tests', '-m', 'postgres', '-q', '--tb=no', '-p', 'no:cacheprovider']))
+"""
+    result = subprocess.run(python + [code], cwd=backend, env=env, capture_output=True,
+                            encoding="utf-8", errors="replace", timeout=240)
+    import re
+    counts = re.findall(r"\b\d+ (?:passed|failed|skipped|errors?|deselected|xfailed|xpassed)\b", result.stdout)
+    print("PostgreSQL exit", result.returncode, ", ".join(counts))
+    if result.returncode or not any(c.endswith(" passed") for c in counts) or any(
+        not c.endswith((" passed", " deselected")) for c in counts
+    ):
+        raise SystemExit(1)
+'@ | & .\backend\.venv\Scripts\python.exe -I -S -B -X utf8 -
     if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL integration tests failed' }
 } catch {
     $failed = $true
@@ -318,8 +393,10 @@ try {
         try {
             docker --context desktop-linux stop $testContainer
             if (-not $? -or $LASTEXITCODE -ne 0) { throw "docker stop failed with exit code $LASTEXITCODE" }
+            $left = docker --context desktop-linux ps -a --filter "name=^/$testContainer$" --format '{{.ID}}'
+            if ($LASTEXITCODE -ne 0 -or $left) { throw 'Container removal unverified' }
         } catch {
-            Write-Warning -WarningAction Continue "Could not stop test container ${testContainer}: $_"
+            Write-Warning -WarningAction Continue 'Disposable container cleanup failed'
             if (-not $failed) { throw }
         }
     }

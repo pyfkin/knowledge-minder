@@ -133,3 +133,44 @@ def load_llm_settings() -> LLMSettings:
         return LLMSettings()
     except ValidationError, SettingsError, OSError, UnicodeError:
         raise AnswerConfigurationInvalid("invalid_llm_settings") from None
+
+
+class EmbeddingSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="EMBEDDING_",
+        env_file=LLMSettings.model_config["env_file"],
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+    base_url: str = Field(default="http://127.0.0.1:11434", repr=False)
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_origin(cls, value: str) -> str:
+        try:
+            if not re.fullmatch(
+                r"http://(?:[0-9.]+|\[[0-9a-fA-F:.]+\])(?::[0-9]{1,5})?/?", value
+            ):
+                raise ValueError
+            url = urlsplit(value)
+            if (
+                not url.hostname
+                or not ip_address(url.hostname).is_loopback
+                or url.port == 0
+            ):
+                raise ValueError
+        except ValueError:
+            raise ValueError("invalid embedding origin") from None
+        return value.rstrip("/")
+
+
+def load_embedding_settings() -> EmbeddingSettings:
+    """Resolve provider settings at the AI composition boundary."""
+    settings_logger = getLogger("pydantic_settings")
+    if settings_logger.getEffectiveLevel() < WARNING:
+        settings_logger.setLevel(WARNING)
+    try:
+        return EmbeddingSettings()
+    except ValidationError, SettingsError, OSError, UnicodeError:
+        raise AnswerConfigurationInvalid("invalid_embedding_settings") from None

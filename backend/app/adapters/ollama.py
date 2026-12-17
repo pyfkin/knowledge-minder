@@ -92,15 +92,22 @@ def make_llm_http_client(
         httpx2.URL(f"{settings.base_url}/chat/completions")
     except httpx2.InvalidURL, ValueError:
         raise AnswerConfigurationInvalid("invalid_provider_endpoint") from None
+    key = settings.api_key.get_secret_value() if settings.api_key is not None else None
+    return _http_client(settings.base_url, transport, key)
+
+
+def _http_client(
+    base_url: str, transport: httpx2.AsyncBaseTransport | None, key: str | None = None
+) -> httpx2.AsyncClient:
     for name in HTTP_LOGGERS:
         library_logger = logging.getLogger(name)
         if library_logger.getEffectiveLevel() < logging.WARNING:
             library_logger.setLevel(logging.WARNING)
     headers = {"Accept-Encoding": "identity", "Content-Type": "application/json"}
-    if settings.api_key is not None:
-        headers["Authorization"] = "Bearer " + settings.api_key.get_secret_value()
+    if key is not None:
+        headers["Authorization"] = "Bearer " + key
     return httpx2.AsyncClient(
-        base_url=settings.base_url,
+        base_url=base_url,
         headers=httpx2.Headers(headers, encoding="utf-8"),
         transport=transport
         if transport is not None
@@ -233,7 +240,99 @@ class _Phase:
             self.usage_attempts += contributed
 
 
-class _Ollama:
+class OllamaTransport:
+    def __init__(
+        self, *, client: httpx2.AsyncClient, execution: RequestExecutionController
+    ) -> None:
+        self._client = client
+        self._execution = execution
+
+    async def _read_response(self, response: httpx2.Response, cap: int) -> object:
+        encoding = response.headers.get("content-encoding", "identity")
+        if encoding.lower() != "identity":
+            raise ProviderProtocolError("unexpected_encoding")
+        length = response.headers.get("content-length", "")
+        if length.isascii() and length.isdecimal():
+            digits = length.lstrip("0") or "0"
+            if len(digits) > len(str(cap)) or int(digits) > cap:
+                raise ProviderProtocolError("response_too_large")
+        data = bytearray()
+        async for chunk in response.aiter_bytes():
+            if len(data) + len(chunk) > cap:
+                raise ProviderProtocolError("response_too_large")
+            data.extend(chunk)
+        try:
+            return decode_strict_json(bytes(data))
+        except ValueError, RecursionError:
+            raise ProviderProtocolError("invalid_envelope_json") from None
+
+    async def _request(
+        self, path: str, body: bytes | None, cap: int, *, first: bool = True
+    ) -> object:
+        embedding = path != "chat/completions"
+        policy = self._execution.policy
+        while True:
+            remaining = self._execution.remaining()
+            timeout = httpx2.Timeout(
+                connect=min(policy.connect_timeout, remaining),
+                read=min(policy.read_timeout, remaining),
+                write=min(policy.write_timeout, remaining),
+                pool=min(policy.pool_timeout, remaining),
+            )
+            retry_after = None
+            failure = None
+            cleanup = _HandshakeCleanup()
+            task = asyncio.current_task()
+            cancellations = task.cancelling() if task is not None else 0
+            self._execution.reserve_attempt(first=first)
+            first = False
+            try:
+                async with self._client.stream(
+                    "GET" if body is None else "POST",
+                    path,
+                    content=body,
+                    timeout=timeout,
+                    extensions={"trace": cleanup.trace},
+                ) as response:
+                    status = response.status_code
+                    self._execution.remaining()
+                    logger.debug(
+                        "phase=http_response status=%d attempt=%d",
+                        status,
+                        self._execution.attempts,
+                    )
+                    if 200 <= status < 300:
+                        if embedding and status != 200:
+                            raise ProviderProtocolError("unexpected_status")
+                        result = await self._read_response(response, cap)
+                        self._execution.remaining()
+                        return result
+                    if status not in RETRYABLE_STATUSES:
+                        raise ProviderRequestFailed(f"http_{status}")
+                    if status == 429:
+                        retry_after = response.headers.get("retry-after")
+            except httpx2.CloseError, OSError:
+                failure = "response_cleanup_failed"
+            except httpx2.ConnectTimeout:
+                failure = None
+            except httpx2.ConnectError as exc:
+                if not _connection_refused(exc):
+                    failure = "connection_error"
+            except httpx2.ReadTimeout:
+                failure = "read_timeout"
+            except httpx2.HTTPError, httpx2.InvalidURL:
+                failure = "transport_error"
+            # Stream cleanup may replace cancellation before HTTPX returns control.
+            # Restore only a new request so the owning timeout can classify it.
+            if task is not None and task.cancelling() > cancellations:
+                raise asyncio.CancelledError
+            self._execution.remaining()
+            if failure is not None:
+                raise ProviderRequestFailed(failure) from None
+            await self._execution.retry_transport(retry_after)
+
+
+class _Ollama(OllamaTransport):
     def __init__(
         self,
         *,
@@ -242,8 +341,7 @@ class _Ollama:
         execution: RequestExecutionController,
     ) -> None:
         self._settings = settings
-        self._client = client
-        self._execution = execution
+        super().__init__(client=client, execution=execution)
 
     @contextmanager
     def _phase(self, name: str) -> Iterator[_Phase]:
@@ -297,76 +395,14 @@ class _Ollama:
         if len(body) > self._settings.max_request_bytes:
             raise AnswerInputTooLarge("request_bytes_exceeded")
 
-    async def _read_response(self, response: httpx2.Response) -> object:
-        encoding = response.headers.get("content-encoding", "identity")
-        if encoding.lower() != "identity":
-            raise ProviderProtocolError("unexpected_encoding")
-        cap = self._execution.policy.max_response_bytes
-        length = response.headers.get("content-length", "")
-        if length.isascii() and length.isdecimal():
-            digits = length.lstrip("0") or "0"
-            if len(digits) > len(str(cap)) or int(digits) > cap:
-                raise ProviderProtocolError("response_too_large")
-        data = bytearray()
-        async for chunk in response.aiter_bytes():
-            if len(data) + len(chunk) > cap:
-                raise ProviderProtocolError("response_too_large")
-            data.extend(chunk)
-        try:
-            return decode_strict_json(bytes(data))
-        except ValueError, RecursionError:
-            raise ProviderProtocolError("invalid_envelope_json") from None
-
-    async def _send(self, body: bytes) -> object:
+    async def _send(self, body: bytes, *, first: bool = True) -> object:
         self._check_body(body)
-        policy = self._execution.policy
-        while True:
-            remaining = self._execution.remaining()
-            timeout = httpx2.Timeout(
-                connect=min(policy.connect_timeout, remaining),
-                read=min(policy.read_timeout, remaining),
-                write=min(policy.write_timeout, remaining),
-                pool=min(policy.pool_timeout, remaining),
-            )
-            retry_after = None
-            failure = None
-            cleanup = _HandshakeCleanup()
-            self._execution.reserve_attempt()
-            try:
-                async with self._client.stream(
-                    "POST",
-                    "chat/completions",
-                    content=body,
-                    timeout=timeout,
-                    extensions={"trace": cleanup.trace},
-                ) as response:
-                    status = response.status_code
-                    logger.debug(
-                        "model=%s phase=http_response status=%d attempt=%d",
-                        self._settings.model,
-                        status,
-                        self._execution.attempts,
-                    )
-                    if 200 <= status < 300:
-                        return await self._read_response(response)
-                    if status not in RETRYABLE_STATUSES:
-                        raise ProviderRequestFailed(f"http_{status}")
-                    if status == 429:
-                        retry_after = response.headers.get("retry-after")
-            except httpx2.ConnectTimeout:
-                failure = None
-            except httpx2.ConnectError as exc:
-                if not _connection_refused(exc):
-                    failure = "connection_error"
-            except httpx2.ReadTimeout:
-                failure = "read_timeout"
-            except httpx2.HTTPError, httpx2.InvalidURL:
-                failure = "transport_error"
-            # Leave the raw exception context before checking for deadline expiry.
-            self._execution.remaining()
-            if failure is not None:
-                raise ProviderRequestFailed(failure) from None
-            await self._execution.retry_transport(retry_after)
+        return await self._request(
+            "chat/completions",
+            body,
+            self._execution.policy.max_response_bytes,
+            first=first,
+        )
 
 
 class OllamaGroundedSourcePlanner(_Ollama):
@@ -589,8 +625,10 @@ class OllamaGroundedAnswerGenerator(_Ollama):
             self._validate_context(context)
             self._check_body(self._request_body(context, LARGEST_FEEDBACK))
             body = self._request_body(context)
+            first = True
             while True:
-                envelope = await self._send(body)
+                envelope = await self._send(body, first=first)
+                first = False
                 phase.record(envelope)
                 try:
                     candidate = self._candidate(envelope, context)
