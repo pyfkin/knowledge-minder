@@ -256,6 +256,25 @@ The embedding owner resolves `EMBEDDING_BASE_URL` lazily (environment before roo
 
 Keep `qwen3-embedding:0.6b-q8_0` at the [approved digest](context/specs/09-retrieval-contracts-and-postgresql-foundation.md#embedding-identity-and-input) and Q8_0. Each batch checks the local tag before sending inputs. Stop indexing and serving during model changes since POST cannot attest the digest. Provide enough runtime context for complete inputs (4,096 tokens recommended). Truncation is disabled. Maximum batches, production resource use and end-to-end performance remain unverified. Verify runtime compatibility before updates. Changes to model identity, formatting, chunking or normalization require a new profile and reindex. Changing dimensions also requires a forward migration.
 
+### Index existing documents
+
+After applying the retrieval migrations and configuring the approved loopback Ollama
+embedding model, run from `backend/` with the existing backend environment active.
+
+```text
+python -m app.index_documents --document-id UUID
+python -m app.index_documents --all
+```
+
+Replace `UUID` with an existing document ID. The command processes documents
+sequentially and skips complete indexes that match the source and active profile.
+It reports indexed, skipped, and failed counts. In all-document mode, document
+failures leave the exit status nonzero and processing continues with the remaining
+documents. Rerunning the command checks committed index state before requesting
+embeddings. Service assignment remains a separate operator action.
+See the [indexing specification](context/specs/10-structural-chunking-and-idempotent-indexing.md)
+for publication, failure handling, and verification.
+
 ### Provision PostgreSQL for retrieval
 
 The linux/amd64 image is `pgvector/pgvector:1.0.0-pg17-bookworm@sha256:35519c3e550002c96a1365dbca74da31f128f3fa26000fd69ed86f53c414b389`. Before **any existing development replacement**, obtain separate approval, confirm the cluster system identifier, database, schema versions, document count, mounted volume identity and backup and restore plan. Stop on mismatch. Reuse the same volume at `/var/lib/postgresql/data`. Never initialize over data or remove the volume. Recheck identity, versions and counts after replacement and migrations, then perform [connectivity and restart verification](#connectivity-and-restart-verification). An image rollback cannot undo SQL changes.
