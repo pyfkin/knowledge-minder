@@ -446,7 +446,8 @@ def test_terminal_completion_failures_do_not_regenerate(flow, finish, code):
 
 @pytest.mark.parametrize("version", ["2.3", "2.4"])
 @pytest.mark.parametrize(
-    "phase", ["embedding", "database", "generation", "backoff", "progress", "close"]
+    "phase",
+    ["embedding", "database", "generation", "backoff", "progress", "close", "blocked"],
 )
 @pytest.mark.parametrize("stop", ["disconnect", "deadline"])
 def test_v2_interruptions(version, phase, stop, flow, monkeypatch):
@@ -455,6 +456,9 @@ def test_v2_interruptions(version, phase, stop, flow, monkeypatch):
         entered = asyncio.Event()
         unwound = asyncio.Event()
         close_release = asyncio.Event()
+        closing = asyncio.Event()
+        close_cancelled = asyncio.Event()
+        closes = []
         owned = set()
         transmit = flow.transport
 
@@ -468,7 +472,8 @@ def test_v2_interruptions(version, phase, stop, flow, monkeypatch):
 
         async def transport(request):
             if (phase == "embedding" and request.url.path == "/api/embed") or (
-                phase == "generation" and request.url.path == "/v1/chat/completions"
+                phase in ("generation", "blocked")
+                and request.url.path == "/v1/chat/completions"
             ):
                 flow.requests.append(request)
                 await stall()
@@ -488,9 +493,14 @@ def test_v2_interruptions(version, phase, stop, flow, monkeypatch):
         class ClosingTransport(httpx2.MockTransport):
             async def aclose(self):
                 owned.add(asyncio.current_task())
+                closes.append(asyncio.current_task())
+                closing.set()
                 entered.set()
                 try:
                     await close_release.wait()
+                except asyncio.CancelledError:
+                    close_cancelled.set()
+                    raise
                 finally:
                     unwound.set()
                 raise OSError(PRIVATE)
@@ -523,7 +533,9 @@ def test_v2_interruptions(version, phase, stop, flow, monkeypatch):
         if phase == "backoff":
             flow.identity = [httpx2.Response(503)]
             monkeypatch.setattr(service, "RequestExecutionController", controller)
-        if phase == "close":
+        if phase == "blocked":
+            monkeypatch.setattr(answers, "CLEANUP_GRACE", 0.1)
+        if phase in ("close", "blocked"):
             monkeypatch.setattr(service, "make_llm_http_client", generation_client)
 
         async with asyncio.timeout(3):
@@ -531,6 +543,15 @@ def test_v2_interruptions(version, phase, stop, flow, monkeypatch):
             await entered.wait()
             if stop == "disconnect":
                 conn.incoming.put_nowait({"type": "http.disconnect"})
+            if phase == "blocked":
+                await closing.wait()
+                try:
+                    done, _ = await asyncio.wait({request}, timeout=1)
+                finally:
+                    close_release.set()
+                    await request
+                assert request in done
+                assert len(closes) == 1 and close_cancelled.is_set()
             if phase == "close":
                 while not request.done() and not any(
                     task.cancelling()
@@ -548,7 +569,7 @@ def test_v2_interruptions(version, phase, stop, flow, monkeypatch):
             for m in conn.attempts
             if m["type"] == "http.response.body" and not m.get("more_body")
         ]
-        if stop == "disconnect" or phase == "progress":
+        if stop == "disconnect" or phase in ("progress", "blocked"):
             assert terminals == []
         else:
             assert terminals == [
@@ -560,6 +581,7 @@ def test_v2_interruptions(version, phase, stop, flow, monkeypatch):
             "progress": [],
             "backoff": ["/api/tags"],
             "generation": ["/api/tags", "/api/embed", "/v1/chat/completions"],
+            "blocked": ["/api/tags", "/api/embed", "/v1/chat/completions"],
             "close": ["/api/tags", "/api/embed", "/v1/chat/completions"],
         }
         assert [r.url.path for r in flow.requests] == expected[phase]

@@ -32,11 +32,16 @@ async def _owned_client(
         yield client
     finally:
         primary = exception()
-        # HTTPX marks the client closed before awaiting transport closure. Keep
-        # that single close alive through the first cancellation during cleanup.
+        # If work was already cancelled, the next cancel ends the owner's
+        # cleanup grace. Only shield a close that began before cancellation.
+        owner = asyncio.current_task()
+        unwinding = owner is not None and owner.cancelling() > 0
         close = asyncio.create_task(client.aclose(), name="rag-client-close")
         try:
-            await asyncio.shield(close)
+            if unwinding:
+                await close
+            else:
+                await asyncio.shield(close)
         except asyncio.CancelledError:
             if not close.done():
                 try:
