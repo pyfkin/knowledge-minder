@@ -215,6 +215,10 @@ Ollama reported a 4,096-token active context. Increasing evidence from 115 to 1,
 
 The model failed to meet the output contracts in these cases. No implementation defect was established in either enforcement mechanism.
 
+### Homework 6 release verification
+
+The [HW6 release record](docs/verification/hw6-release.md) documents the synthetic corpus, reviewed execution package, live hybrid search with grounded citations, and verification evidence. The single campaign used 27 of 42 authorized provider sends. The mandatory `ZXQ742` example passed. The owner accepted the E1 and E3 model-quality limitations. Hosted CI for the final PR candidate is pending.
+
 ### Extended verification
 
 The local command excludes the four procedures below. Report their results separately.
@@ -223,6 +227,7 @@ The local command excludes the four procedures below. Report their results separ
 - Follow the [KM-008 extended SAST procedure](context/specs/03-security-baseline-and-guardrails.md#static-analysis) for an independent Ruff security scan that bypasses configured exclusions and inline suppressions.
 - Follow the [KM-008 dependency audit procedure](context/specs/03-security-baseline-and-guardrails.md#dependency-audit) only with separate approval for advisory queries.
 - Apply the [KM-009 secret-pattern procedure](context/specs/04-verification-and-engineering-constraints.md#full-pr-secret-pattern-review) to the complete Homework 5 PR range and relevant feature-branch commits, using the base defined in the [KM-014 release security requirements](context/specs/08-ci-and-release-verification.md#release-security-and-documentation). Review path metadata before content and report findings without matched values.
+- For Homework 6, apply the same procedure to the complete PR range from `9dfb3ab`, its intermediate commits and the current candidate layers. See the [HW6 release record](docs/verification/hw6-release.md#verification-and-release-status).
 
 On 2026-12-07, the KM-008 audit used `uv 0.13.10` with OSV for Windows x64 and CPython 3.14.10. It reported 40 audited packages against 39 expected for that target, zero reported vulnerabilities, zero reported adverse statuses, and exit 0. The exact audited dependency set and response completeness remain unverified. R-04 remains **UNRESOLVED**, and the verification limitation was explicitly accepted for this educational milestone.
 
@@ -312,6 +317,7 @@ ALTER ROLE km_writer SET search_path TO km;
 
 -- After migration
 GRANT SELECT, INSERT ON km.documents TO km_app;
+GRANT SELECT ON km.document_indexes, km.document_chunks TO km_app;
 GRANT SELECT, UPDATE (service_name) ON km.documents TO km_writer;
 GRANT SELECT, INSERT, DELETE ON km.document_indexes, km.document_chunks TO km_writer;
 ```
