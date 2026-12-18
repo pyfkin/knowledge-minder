@@ -149,25 +149,41 @@ class AnswerValidationExhausted(GroundedAnswerValidationError):
 def validate_grounded_answer(
     candidate: GroundedAnswerCandidate, *, context: GroundedAnswerContext
 ) -> None:
-    citations = set(candidate.cited_document_ids)
-    if len(citations) != len(candidate.cited_document_ids) or not citations <= {
-        excerpt.document_id for excerpt in context.excerpts
-    }:
+    validate_answer_fields(
+        status=candidate.status,
+        text=candidate.text,
+        cited_ids=candidate.cited_document_ids,
+        evidence_ids={excerpt.document_id for excerpt in context.excerpts},
+        reasoning=candidate.reasoning,
+        missing=candidate.missing_information,
+    )
+
+
+def validate_answer_fields(
+    *,
+    status: str,
+    text: str,
+    cited_ids: tuple[UUID, ...],
+    evidence_ids: set[UUID],
+    reasoning: str,
+    missing: tuple[str, ...],
+) -> None:
+    citations = set(cited_ids)
+    if len(citations) != len(cited_ids) or not citations <= evidence_ids:
         raise GroundedAnswerValidationError("invalid_citations")
 
-    missing = candidate.missing_information
-    if candidate.status == "answered":
+    if status == "answered":
         valid_status = bool(citations) and not missing
     else:
-        valid_status = candidate.status == "insufficient_evidence" and (
-            bool(missing) and not citations
+        valid_status = (
+            status == "insufficient_evidence" and bool(missing) and not citations
         )
     if not valid_status or len(citations) > 3 or len(missing) > 3:
         raise GroundedAnswerValidationError("invalid_invariants")
 
     for value, limit in (
-        (candidate.text, 1600),
-        (candidate.reasoning, 400),
+        (text, 1600),
+        (reasoning, 400),
         *((item, 200) for item in missing),
     ):
         if len(value) > limit:

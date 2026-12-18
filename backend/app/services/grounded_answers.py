@@ -45,6 +45,7 @@ class AnswerControl:
 
 class Progress(StrEnum):
     PREPARING = "preparing"
+    RETRIEVING = "retrieving"
     PLANNING = "planning"
     TOOL_STARTED = "tool_started"
     TOOL_SUCCESS = "success"

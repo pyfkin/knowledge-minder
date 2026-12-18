@@ -19,12 +19,16 @@ from app.schemas.answers import (
     AnswerError,
     AnswerRequest,
     FinalAnswer,
+    RagAnswerRequest,
+    RagFinalAnswer,
+    RetrievingStage,
     Stage,
     ToolCompleted,
     ToolStarted,
 )
 from app.services import grounded_answers as service
-from app.services.grounded_answers import Progress
+from app.services import rag_answers as rag_service
+from app.services.grounded_answers import Progress, ProgressCallback
 
 logger = logging.getLogger(__name__)
 SEND_TIMEOUT = 5.0
@@ -47,6 +51,7 @@ ERRORS = {
 }
 PROGRESS: dict[Progress, tuple[str, BaseModel]] = {
     Progress.PREPARING: ("progress", Stage(stage="preparing")),
+    Progress.RETRIEVING: ("progress", RetrievingStage()),
     Progress.PLANNING: ("progress", Stage(stage="planning")),
     Progress.GENERATING: ("progress", Stage(stage="generating")),
     Progress.TOOL_STARTED: ("tool_started", ToolStarted()),
@@ -100,23 +105,26 @@ def frame(event: str, payload: BaseModel) -> bytes:
     return format_sse_event(event=event, data_str=payload.model_dump_json())
 
 
-class AnswerResponse(Response):
+class AnswerStream(Response):
     media_type = "text/event-stream"
 
-    def __init__(self, request: AnswerRequest):
+    def __init__(self) -> None:
         super().__init__(
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
         )
         del self.headers["content-length"]
-        self.question = request.question
-        self.primary = UUID(request.primary_document_id)
-        self.additional = tuple(map(UUID, request.additional_document_ids))
         self.control = service.AnswerControl(self._watch_deadline)
         self.expired: asyncio.Future[float] = asyncio.get_running_loop().create_future()
+        self.work_finished: asyncio.Future[None] = (
+            asyncio.get_running_loop().create_future()
+        )
         self.timer: asyncio.TimerHandle | None = None
         self.cleanup_until: float | None = None
         self.closed = False
         self.sending = False
+
+    async def _result(self, progress: ProgressCallback) -> BaseModel:
+        raise NotImplementedError
 
     def _watch_deadline(self, deadline: float) -> None:
         def expire() -> None:
@@ -187,16 +195,7 @@ class AnswerResponse(Response):
                 },
             )
             try:
-                result = await service.answer_question(
-                    question=self.question,
-                    primary_document_id=self.primary,
-                    additional_document_ids=self.additional,
-                    on_progress=progress,
-                    control=self.control,
-                )
-                body = frame(
-                    "final", FinalAnswer.model_validate(result, from_attributes=True)
-                )
+                body = frame("final", await self._result(progress))
             except DeliveryStopped:
                 raise
             except Exception as exc:  # noqa: BLE001 - Only public codes may cross this boundary.
@@ -209,6 +208,11 @@ class AnswerResponse(Response):
             finally:
                 if self.timer is not None:
                     self.timer.cancel()
+                self.work_finished.set_result(None)
+            if self.cleanup_until is not None and (
+                asyncio.get_running_loop().time() >= self.cleanup_until
+            ):
+                return
             await self._deliver(
                 send,
                 {"type": "http.response.body", "body": body, "more_body": False},
@@ -251,11 +255,14 @@ class AnswerResponse(Response):
                     (*tasks, self.expired), return_when=asyncio.FIRST_COMPLETED
                 )
                 if self.expired.done() and not any(task.done() for task in tasks):
-                    await asyncio.wait(
-                        tasks,
+                    finished, _ = await asyncio.wait(
+                        (*tasks, self.work_finished),
                         timeout=self.expired.result() - loop.time(),
                         return_when=asyncio.FIRST_COMPLETED,
                     )
+                    if self.work_finished in finished:
+                        # The terminal send owns its usual delivery bound after cleanup.
+                        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             finally:
                 until = self._stop(workflow)
                 if not listener.done() and not listener.cancelling():
@@ -279,6 +286,42 @@ class AnswerResponse(Response):
                     raise interrupted
 
 
+class AnswerResponse(AnswerStream):
+    def __init__(self, request: AnswerRequest):
+        super().__init__()
+        self.question = request.question
+        self.primary = UUID(request.primary_document_id)
+        self.additional = tuple(map(UUID, request.additional_document_ids))
+
+    async def _result(self, progress: ProgressCallback) -> FinalAnswer:
+        result = await service.answer_question(
+            question=self.question,
+            primary_document_id=self.primary,
+            additional_document_ids=self.additional,
+            on_progress=progress,
+            control=self.control,
+        )
+        return FinalAnswer.model_validate(result, from_attributes=True)
+
+
+class RagAnswerResponse(AnswerStream):
+    def __init__(self, request: RagAnswerRequest):
+        super().__init__()
+        self.question = request.question
+        self.service_name = request.service_name
+        self.document_ids = tuple(map(UUID, request.document_ids))
+
+    async def _result(self, progress: ProgressCallback) -> RagFinalAnswer:
+        result = await rag_service.answer_question(
+            question=self.question,
+            service_name=self.service_name,
+            document_ids=self.document_ids,
+            on_progress=progress,
+            control=self.control,
+        )
+        return RagFinalAnswer.model_validate(result, from_attributes=True)
+
+
 def failure(detail: str) -> dict[str, Any]:
     return {
         "description": detail,
@@ -296,6 +339,21 @@ def failure(detail: str) -> dict[str, Any]:
 
 
 router = APIRouter(route_class=AnswerRoute)
+HTTP_FAILURES: dict[int | str, dict[str, Any]] = {
+    400: failure("Invalid request body"),
+    413: {
+        "description": "Content Too Large",
+        "content": {
+            "text/plain": {
+                "schema": {"type": "string"},
+                "example": "Content Too Large",
+            },
+            **failure("Content Too Large")["content"],
+        },
+    },
+    422: failure("Invalid answer request"),
+    500: failure("Internal server error"),
+}
 
 
 @router.post(
@@ -313,19 +371,7 @@ router = APIRouter(route_class=AnswerRoute)
                 }
             },
         },
-        400: failure("Invalid request body"),
-        413: {
-            "description": "Content Too Large",
-            "content": {
-                "text/plain": {
-                    "schema": {"type": "string"},
-                    "example": "Content Too Large",
-                },
-                **failure("Content Too Large")["content"],
-            },
-        },
-        422: failure("Invalid answer request"),
-        500: failure("Internal server error"),
+        **HTTP_FAILURES,
     },
 )
 async def answer(request: AnswerRequest) -> AnswerResponse:
@@ -344,3 +390,48 @@ async def answer(request: AnswerRequest) -> AnswerResponse:
     Error codes include primary_source_not_found, invalid_input, input_too_large, source_retrieval_failed, service_unavailable, provider_failed, provider_budget_exceeded, provider_protocol_error, deadline_exceeded, answer_refused, answer_truncated, tool_policy_violation, answer_validation_failed, internal_error.
     """
     return AnswerResponse(request)
+
+
+@router.post(
+    "/api/v2/answers",
+    status_code=200,
+    max_body_size=8192,
+    response_class=RagAnswerResponse,
+    responses={
+        200: {
+            "description": "UTF-8 server-sent events",
+            "content": {
+                "text/event-stream": {
+                    "schema": {"type": "string"},
+                    "example": (
+                        'event: progress\ndata: {"stage":"preparing"}\n\n'
+                        'event: progress\ndata: {"stage":"retrieving"}\n\n'
+                        'event: final\ndata: {"answer":"I cannot answer from the available evidence.",'
+                        '"citations":[],"insufficient_evidence":true,"reasoning":'
+                        '"No eligible indexed chunks were retrieved.",'
+                        '"missing_information":["Relevant indexed evidence is needed."]}\n\n'
+                    ),
+                }
+            },
+        },
+        **HTTP_FAILURES,
+    },
+)
+async def rag_answer(request: RagAnswerRequest) -> RagAnswerResponse:
+    """Stream a chunk-grounded answer using a streaming POST client such as Fetch.
+
+    Send application/json up to 8192 raw bytes. Progress occurs once in order:
+    preparing, retrieving, generating. Empty retrieval omits generating.
+    Each frame has an event line, one compact JSON data line and a blank line.
+    A final event contains answer, citations (chunk_id/document_id UUID pairs),
+    insufficient_evidence (boolean), reasoning and missing_information (string array).
+    Successful empty retrieval and model abstention both produce a final event.
+    An error ends any progress prefix with a fixed code. EOF without a complete
+    terminal frame is incomplete. Do not auto-resubmit.
+
+    Error codes include invalid_input, input_too_large, source_retrieval_failed,
+    service_unavailable, provider_failed, provider_budget_exceeded,
+    provider_protocol_error, deadline_exceeded, answer_refused, answer_truncated,
+    tool_policy_violation, answer_validation_failed and internal_error.
+    """
+    return RagAnswerResponse(request)
