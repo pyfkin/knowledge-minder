@@ -49,6 +49,9 @@ forbidden_modules = [
     "app.*",
     "asyncpg",
     "fastapi",
+    "httpx",
+    "mcp",
+    "openai",
     "httpx2",
     "pydantic",
     "pydantic_settings",
@@ -63,6 +66,7 @@ type = "forbidden"
 source_modules = ["app.database"]
 forbidden_modules = [
     "app.adapters",
+    "app.application",
     "app.main",
     "app.routers",
     "app.schemas",
@@ -70,4 +74,29 @@ forbidden_modules = [
     "fastapi",
     "httpx2",
     "starlette",
+]
+
+[[tool.importlinter.contracts]]
+id = "application-isolation"
+name = "Agent application is isolated from infrastructure"
+type = "forbidden"
+source_modules = ["app.application"]
+forbidden_modules = [
+    "app.adapters",
+    "app.core",
+    "app.database",
+    "app.main",
+    "app.routers",
+    "app.schemas",
+    "app.services",
+    "asyncpg",
+    "fastapi",
+    "httpx",
+    "httpx2",
+    "mcp",
+    "openai",
+    "pydantic",
+    "pydantic_settings",
+    "starlette",
+    "uvicorn",
 ]
