@@ -235,6 +235,7 @@ class OllamaAgent:
                 "model": self._model,
                 "stream": False,
                 "temperature": 0,
+                "reasoning_effort": "none",
                 "max_tokens": min(MAX_COMPLETION_TOKENS, remaining_reported_tokens),
                 "tool_choice": "auto",
                 "messages": messages,

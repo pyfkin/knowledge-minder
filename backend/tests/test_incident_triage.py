@@ -77,7 +77,9 @@ def settings(monkeypatch):
 
 
 @pytest.mark.parametrize("ticket", [True, False])
-def test_production_triage(settings, ticket, caplog):
+def test_production_triage(settings, ticket, caplog, monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "qwen3:8b-q4_K_M")
+
     async def scenario():
         deps = Dependencies()
         deps.chunks = (
@@ -94,6 +96,8 @@ def test_production_triage(settings, ticket, caplog):
             assert str(request.url) == "http://127.0.0.1:11434/v1/chat/completions"
             assert request.headers["authorization"] == "Bearer offline-provider-token"
             body = json.loads(request.content)
+            assert body["model"] == "qwen3:8b-q4_K_M"
+            assert body["reasoning_effort"] == "none"
             assert body["max_tokens"] == 512
             assert body["tool_choice"] == "auto"
             assert [x["function"]["name"] for x in body["tools"]] == [

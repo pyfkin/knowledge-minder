@@ -140,12 +140,24 @@ def test_exact_request_size_and_remaining_cap():
     _, baseline = decide(completion(), goal="é", remaining=5)
     body = json.loads(baseline[0].content)
     assert body["max_tokens"] == 5
-    goal = "é" + "a" * (8192 - len(baseline[0].content))
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+    body["reasoning_effort"] = "none"
+    expected_size = len(encoder.encode(body).encode("utf-8"))
+    goal = "é" + "a" * (8192 - expected_size)
+    overflow_goal = goal + "a"
+    body["messages"][-1]["content"] = overflow_goal
+    assert len(encoder.encode(body).encode("utf-8")) == 8193
+    del body["reasoning_effort"]
+    assert len(encoder.encode(body).encode("utf-8")) <= 8192
+    result, requests = decide(completion(), goal=overflow_goal, remaining=5)
+    assert not requests
+    assert isinstance(result, ProviderFailure) and result.usage is None
+
     result, requests = decide(completion(), goal=goal, remaining=5)
     assert isinstance(result.decision, FinalAnswer)
-    assert len(requests[0].content) == 8192
-    result, requests = decide(completion(), goal=goal + "a", remaining=5)
-    assert isinstance(result, ProviderFailure) and not requests
+    (request,) = requests
+    assert len(request.content) == 8192
+    assert json.loads(request.content)["reasoning_effort"] == "none"
 
 
 def test_duplicate_wire_id_and_completed_context_overflow():

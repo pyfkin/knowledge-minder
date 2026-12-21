@@ -279,6 +279,7 @@ def test_answer_retry_keeps_exact_evidence_and_resolves_citation(flow):
         ),
     ]
     initial, retried = flow.payloads()
+    assert "reasoning_effort" not in retried
     assert set(initial) == {
         "model",
         "messages",
