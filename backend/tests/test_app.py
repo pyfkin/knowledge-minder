@@ -117,6 +117,15 @@ def test_only_answer_operation_added() -> None:
     baseline.include_router(document_routes.router)
     with TestClient(app) as client:
         current = client.get("/openapi.json").json()
+    v2 = current["paths"].pop("/api/v2/answers")["post"]
+    assert set(v2["responses"]) == {"200", "400", "413", "422", "500"}
+    assert set(v2["responses"]["200"]["content"]) == {"text/event-stream"}
+    assert v2["requestBody"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/RagAnswerRequest"
+    }
+    v2_request = current["components"]["schemas"].pop("RagAnswerRequest")
+    assert set(v2_request["required"]) == {"question", "service_name", "document_ids"}
+    assert v2_request["additionalProperties"] is False
     operation = current["paths"].pop("/api/v1/answers")
     assert set(operation) == {"post"}
     post = operation["post"]

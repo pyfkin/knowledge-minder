@@ -51,9 +51,13 @@ class RequestExecutionController:
         policy: RequestPolicy,
         *,
         max_attempts: Literal[4, 5],
+        outstanding: int = 0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         now: Callable[[], datetime] = utc_now,
     ) -> None:
+        if type(outstanding) is not int or not 0 <= outstanding <= max_attempts:
+            raise ValueError("invalid_reservation")
+        self.outstanding = outstanding
         self.policy = policy
         self.max_attempts = max_attempts
         self.attempts = 0
@@ -116,16 +120,19 @@ class RequestExecutionController:
             raise ProviderBudgetExceeded("invalid_planning_transition")
         self.max_attempts = 5
 
-    def _check_attempt(self) -> None:
+    def _check_attempt(self, *, first: bool = False) -> None:
         self.remaining()
-        if self.attempts >= self.max_attempts:
+        if self.max_attempts - self.attempts <= (0 if first else self.outstanding):
             raise ProviderBudgetExceeded("attempts_exhausted")
 
-    def reserve_attempt(self) -> None:
-        self._check_attempt()
+    def reserve_attempt(self, *, first: bool = True) -> None:
+        self._check_attempt(first=first)
+        if first and self.outstanding:
+            self.outstanding -= 1
         self.attempts += 1
 
     def allow_validation_retry(self) -> bool:
+        self.remaining()
         if self._validation_retried:
             return False
         self._check_attempt()
