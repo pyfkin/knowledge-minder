@@ -547,3 +547,5 @@ Start the [local MCP server](#local-mcp-server) and Ollama separately. From `bac
 ```
 
 The CLI reads one UTF-8 goal up to 384 bytes and prints one JSON result with a terminal reason and safe step evidence. Exit code `0` means the workflow completed or paused at `awaiting_approval`. That pause returns a draft for review. It does not dispatch a ticket update or establish that the draft is grounded in the evidence. Other classified outcomes exit `1`. Ctrl+C exits `130` after local cleanup. The offline verifier exercises the pinned SDK and the local workflow with fake provider and retrieval inputs. [KM-023 contract](context/specs/16-agent-integration-and-mcp-client.md)
+
+The [HW7 release record](docs/verification/hw7-release.md) records the verified implementation candidate, the live MCP/RAG demonstration and the remaining submission gates.

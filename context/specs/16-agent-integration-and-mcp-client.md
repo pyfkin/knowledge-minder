@@ -10,7 +10,7 @@ Deliver a local incident-triage CLI that composes the existing `AgentRunner`, an
 
 Preserve KM-021’s runner semantics, public ports, stop reasons and evidence projection. Preserve KM-022’s server wire contracts, authorization scope and independent tool deadline. Use the existing dependency pins and offline verifier. Approval ends the run at `awaiting_approval`. Approval issuance, resume and ticket mutation are outside scope, as are REST endpoints, frontend work, migrations, evaluation infrastructure, semantic validation and Structured Outputs fallback.
 
-Governing sources are the [original HW7 assignment](../requirements/hw-07-ai-agents-and-mcp.md), the [KM-021 contract](14-agent-contracts-and-guarded-runner.md), the [KM-022 contract](15-mcp-server-and-tools.md), the accepted KM-020 capability evidence, and the [project instructions](../../AGENTS.md). The original assignment is retained locally.
+Governing sources are the original HW7 assignment retained locally, the [KM-021 contract](14-agent-contracts-and-guarded-runner.md), the [KM-022 contract](15-mcp-server-and-tools.md), the accepted KM-020 capability evidence, and the [project instructions](../../AGENTS.md). The repository records the HW7 live verification and submission criteria in the [KM-024 specification](17-live-demonstration-and-release-verification.md).
 
 ## 2. Entry point and composition
 
