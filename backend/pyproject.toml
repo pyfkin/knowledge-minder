@@ -3,6 +3,7 @@ name = "knowledge-minder-backend"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "mcp==2.4.0",
     "asyncpg==0.32.0",
     "fastapi==0.165.0",
     "httpx2==2.16.2",
@@ -68,11 +69,13 @@ forbidden_modules = [
     "app.adapters",
     "app.application",
     "app.main",
+    "app.mcp_server",
     "app.routers",
     "app.schemas",
     "app.services",
     "fastapi",
     "httpx2",
+    "mcp",
     "starlette",
 ]
 
@@ -86,6 +89,7 @@ forbidden_modules = [
     "app.core",
     "app.database",
     "app.main",
+    "app.mcp_server",
     "app.routers",
     "app.schemas",
     "app.services",

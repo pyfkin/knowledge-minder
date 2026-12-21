@@ -1,7 +1,11 @@
+import json
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 from ipaddress import ip_address
 from logging import WARNING, getLogger
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated
 from unicodedata import category
 from urllib.parse import urlsplit
@@ -10,7 +14,9 @@ from uuid import UUID
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
+from app.domain.agent import JsonObject
 from app.domain.grounded_answers import UUID_PATTERN, AnswerConfigurationInvalid
+from app.domain.retrieval import SERVICE_NAME_PATTERN
 
 DEFAULT_POSTGRES_PORT = 5432
 
@@ -193,3 +199,97 @@ def load_rag_document_scope() -> frozenset[UUID]:
         return frozenset(UUID(value) for value in RagSettings().allowed_document_ids)
     except ValidationError, SettingsError, ValueError:
         raise AnswerConfigurationInvalid("invalid_rag_scope") from None
+
+
+McpDocumentId = Annotated[str, Field(pattern=UUID_PATTERN)]
+
+
+class McpSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="MCP_", hide_input_in_errors=True, frozen=True
+    )
+
+    service_name: str = Field(pattern=SERVICE_NAME_PATTERN)
+    bearer_token: SecretStr
+    port: int = Field(default=8001, ge=1, le=65535)
+    allowed_origin: str | None = None
+    incident_document_ids: tuple[McpDocumentId, ...] = Field(min_length=1, max_length=6)
+    runbook_document_ids: tuple[McpDocumentId, ...]
+    incident_runbook_map: str
+
+    @field_validator("bearer_token")
+    @classmethod
+    def validate_bearer_token(cls, value: SecretStr) -> SecretStr:
+        if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", value.get_secret_value()):
+            raise ValueError("invalid bearer token")
+        return value
+
+    @field_validator("allowed_origin")
+    @classmethod
+    def validate_origin(cls, value: str | None) -> str | None:
+        if value is not None:
+            url = urlsplit(value)
+            if (
+                url.scheme not in ("http", "https")
+                or not url.hostname
+                or url.username is not None
+                or url.port == 0
+                or not re.fullmatch(r"https?://[A-Za-z0-9.\[\]:-]+", value)
+            ):
+                raise ValueError("invalid origin")
+        return value
+
+
+@dataclass(frozen=True, slots=True)
+class McpConfiguration:
+    service_name: str
+    bearer_token: SecretStr
+    port: int
+    allowed_origin: str | None
+    incident_ids: tuple[UUID, ...]
+    runbook_ids: frozenset[UUID]
+    incident_runbooks: Mapping[UUID, UUID]
+
+
+def load_mcp_configuration() -> McpConfiguration:
+    try:
+        settings = McpSettings()
+        rag_scope = load_rag_document_scope()
+        incidents = tuple(map(UUID, settings.incident_document_ids))
+        runbooks = frozenset(map(UUID, settings.runbook_document_ids))
+        if (
+            len(set(incidents)) != len(incidents)
+            or len(runbooks) != len(settings.runbook_document_ids)
+            or not rag_scope.issuperset(incidents)
+            or not runbooks <= rag_scope
+        ):
+            raise ValueError("invalid document scope")
+        mappings: dict[UUID, UUID] = {}
+        for key, value in json.loads(
+            JsonObject(settings.incident_runbook_map).text
+        ).items():
+            if (
+                not isinstance(value, str)
+                or re.fullmatch(UUID_PATTERN, key) is None
+                or re.fullmatch(UUID_PATTERN, value) is None
+            ):
+                raise ValueError("invalid mapping")
+            incident, runbook = UUID(key), UUID(value)
+            if (
+                incident in mappings
+                or incident not in incidents
+                or runbook not in runbooks
+            ):
+                raise ValueError("invalid mapping scope")
+            mappings[incident] = runbook
+    except AnswerConfigurationInvalid, ValidationError, SettingsError, ValueError:
+        raise AnswerConfigurationInvalid("invalid_mcp_configuration") from None
+    return McpConfiguration(
+        settings.service_name,
+        settings.bearer_token,
+        settings.port,
+        settings.allowed_origin,
+        incidents,
+        runbooks,
+        MappingProxyType(mappings),
+    )

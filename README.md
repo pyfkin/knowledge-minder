@@ -511,3 +511,29 @@ async def verify():
 asyncio.run(verify())
 '@ | uv run --locked --directory backend --env-file "$envFile" python -
 ```
+
+## Local MCP server
+
+From the backend directory, run the separate MCP process with the existing environment.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.mcp_server
+```
+
+```sh
+./.venv/bin/python -m app.mcp_server
+```
+
+Configure `RAG_ALLOWED_DOCUMENT_IDS` and the following MCP environment variables before startup. Use an operator-supplied bearer credential and keep it out of commands, logs, and version control.
+
+| Variable | Value |
+|---|---|
+| `MCP_SERVICE_NAME` | One service key shared by the incident and runbook documents |
+| `MCP_BEARER_TOKEN` | Local bearer credential |
+| `MCP_INCIDENT_DOCUMENT_IDS` | JSON array of 1–6 incident document UUIDs |
+| `MCP_RUNBOOK_DOCUMENT_IDS` | JSON array of authorized runbook document UUIDs |
+| `MCP_INCIDENT_RUNBOOK_MAP` | JSON object mapping incident UUIDs to runbook UUIDs, or `{}` |
+| `MCP_PORT` | Optional TCP port, default `8001` |
+| `MCP_ALLOWED_ORIGIN` | Optional exact HTTP or HTTPS origin. A local client may omit Origin. |
+
+Both document allowlists must be subsets of `RAG_ALLOWED_DOCUMENT_IDS`. Set the Host authority to `127.0.0.1:<port>` and send the bearer credential on every request to the stateless Streamable HTTP endpoint at `/mcp`. Incident search uses the existing embedding and PostgreSQL settings. Runbook reads use the active-profile index for the mapped document. Missing or incomplete indexes are unavailable, and a complete runbook that exceeds the observation budget is refused. The `service://health-summary` resource reports MCP readiness. It does not probe downstream services. The ticket update tool requires human review and direct calls always refuse execution. [KM-022 contract](context/specs/15-mcp-server-and-tools.md)
