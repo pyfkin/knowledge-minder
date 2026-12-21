@@ -90,6 +90,11 @@ class RunbookOutput(StrictModel):
 SEARCH = "search_incidents"
 RUNBOOK = "get_runbook_steps"
 TICKET = "propose_ticket_update"
+INPUT_MODELS: dict[str, type[SearchInput | IncidentInput]] = {
+    SEARCH: SearchInput,
+    RUNBOOK: IncidentInput,
+    TICKET: TicketInput,
+}
 
 
 def catalog() -> list[types.Tool]:

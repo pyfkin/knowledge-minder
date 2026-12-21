@@ -204,18 +204,13 @@ def load_rag_document_scope() -> frozenset[UUID]:
 McpDocumentId = Annotated[str, Field(pattern=UUID_PATTERN)]
 
 
-class McpSettings(BaseSettings):
+class McpClientSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="MCP_", hide_input_in_errors=True, frozen=True
     )
 
-    service_name: str = Field(pattern=SERVICE_NAME_PATTERN)
     bearer_token: SecretStr
     port: int = Field(default=8001, ge=1, le=65535)
-    allowed_origin: str | None = None
-    incident_document_ids: tuple[McpDocumentId, ...] = Field(min_length=1, max_length=6)
-    runbook_document_ids: tuple[McpDocumentId, ...]
-    incident_runbook_map: str
 
     @field_validator("bearer_token")
     @classmethod
@@ -223,6 +218,14 @@ class McpSettings(BaseSettings):
         if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", value.get_secret_value()):
             raise ValueError("invalid bearer token")
         return value
+
+
+class McpSettings(McpClientSettings):
+    service_name: str = Field(pattern=SERVICE_NAME_PATTERN)
+    allowed_origin: str | None = None
+    incident_document_ids: tuple[McpDocumentId, ...] = Field(min_length=1, max_length=6)
+    runbook_document_ids: tuple[McpDocumentId, ...]
+    incident_runbook_map: str
 
     @field_validator("allowed_origin")
     @classmethod
@@ -249,6 +252,29 @@ class McpConfiguration:
     incident_ids: tuple[UUID, ...]
     runbook_ids: frozenset[UUID]
     incident_runbooks: Mapping[UUID, UUID]
+
+
+def validate_triage_provider(settings: LLMSettings) -> None:
+    try:
+        endpoint = urlsplit(settings.base_url)
+        if (
+            endpoint.hostname is None
+            or not ip_address(endpoint.hostname).is_loopback
+            or endpoint.path != "/v1"
+        ):
+            raise ValueError
+    except ValueError:
+        raise AnswerConfigurationInvalid("invalid_triage_provider_endpoint") from None
+
+
+def load_incident_triage_settings() -> tuple[LLMSettings, McpClientSettings]:
+    getLogger("pydantic_settings").setLevel(WARNING)
+    try:
+        llm = LLMSettings(_env_file=None)
+        validate_triage_provider(llm)
+        return llm, McpClientSettings()
+    except ValidationError, SettingsError, OSError, ValueError:
+        raise AnswerConfigurationInvalid("invalid_triage_configuration") from None
 
 
 def load_mcp_configuration() -> McpConfiguration:

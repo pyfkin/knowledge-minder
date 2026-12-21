@@ -11,11 +11,9 @@ from app.domain.agent import MAX_OBSERVATION_BYTES, JsonObject, ToolError, ToolR
 from app.domain.grounded_answers import GroundedAnswerError, SourceRetrievalFailed
 from app.domain.retrieval import RetrievedChunk, RetrieverPort
 from app.mcp_server.contracts import (
+    INPUT_MODELS,
     REFINE_SEARCH,
     RUNBOOK,
-    SEARCH,
-    TICKET,
-    IncidentInput,
     RunbookChunk,
     RunbookOutput,
     SearchInput,
@@ -29,11 +27,6 @@ from app.services.retrieval import authorized_search_query
 type ReadRunbook = Callable[
     [UUID, str], Awaitable[Candidates | Literal["oversized"] | None]
 ]
-_INPUT_MODELS: dict[str, type[SearchInput | IncidentInput]] = {
-    SEARCH: SearchInput,
-    RUNBOOK: IncidentInput,
-    TICKET: TicketInput,
-}
 
 
 def _fits(observation: JsonObject) -> bool:
@@ -94,7 +87,7 @@ class McpTools:
 
     async def execute(self, name: str, arguments: JsonObject) -> ToolResult:
         values = json.loads(arguments.text)
-        input_model = _INPUT_MODELS.get(name)
+        input_model = INPUT_MODELS.get(name)
         if input_model is None:
             return failure(ToolError.INVALID_ARGUMENTS)
         try:

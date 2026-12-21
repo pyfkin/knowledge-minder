@@ -537,3 +537,13 @@ Configure `RAG_ALLOWED_DOCUMENT_IDS` and the following MCP environment variables
 | `MCP_ALLOWED_ORIGIN` | Optional exact HTTP or HTTPS origin. A local client may omit Origin. |
 
 Both document allowlists must be subsets of `RAG_ALLOWED_DOCUMENT_IDS`. Set the Host authority to `127.0.0.1:<port>` and send the bearer credential on every request to the stateless Streamable HTTP endpoint at `/mcp`. Incident search uses the existing embedding and PostgreSQL settings. Runbook reads use the active-profile index for the mapped document. Missing or incomplete indexes are unavailable, and a complete runbook that exceeds the observation budget is refused. The `service://health-summary` resource reports MCP readiness. It does not probe downstream services. The ticket update tool requires human review and direct calls always refuse execution. [KM-022 contract](context/specs/15-mcp-server-and-tools.md)
+
+## Local incident triage
+
+Start the [local MCP server](#local-mcp-server) and Ollama separately. From `backend/`, run the CLI with the existing environment. Set `MCP_BEARER_TOKEN` to the server's local credential and set `MCP_PORT` when the server uses a port other than `8001`. The CLI reads `LLM_BASE_URL` (default `http://127.0.0.1:11434/v1`), `LLM_MODEL`, and the optional `LLM_API_KEY` from the process environment. Supply credentials through the environment and use synthetic incident data for local verification.
+
+```powershell
+'Investigate the synthetic incident and draft a supported update for review.' | .\.venv\Scripts\python.exe -m app.incident_triage
+```
+
+The CLI reads one UTF-8 goal up to 384 bytes and prints one JSON result with a terminal reason and safe step evidence. Exit code `0` means the workflow completed or paused at `awaiting_approval`. That pause returns a draft for review. It does not dispatch a ticket update or establish that the draft is grounded in the evidence. Other classified outcomes exit `1`. Ctrl+C exits `130` after local cleanup. The offline verifier exercises the pinned SDK and the local workflow with fake provider and retrieval inputs. [KM-023 contract](context/specs/16-agent-integration-and-mcp-client.md)

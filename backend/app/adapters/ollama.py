@@ -2,7 +2,7 @@ import asyncio
 import errno
 import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from time import monotonic
@@ -204,8 +204,12 @@ def _connection_refused(exc: httpx2.ConnectError) -> bool:
 class _HandshakeCleanup:
     """Track TCP ownership until TLS takes over via HTTPCore2 trace events."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        close: Callable[[Callable[[], Awaitable[None]]], Awaitable[None]] | None = None,
+    ) -> None:
         self.stream: httpcore2.AsyncNetworkStream | None = None
+        self._close = close
 
     async def trace(self, event: str, info: dict[str, object]) -> None:
         if event == "connection.connect_tcp.complete":
@@ -221,7 +225,10 @@ class _HandshakeCleanup:
         ):
             # AnyIOStream closes on Exception, which excludes asyncio cancellation.
             try:
-                await self.stream.aclose()
+                if self._close is None:
+                    await self.stream.aclose()
+                else:
+                    await self._close(self.stream.aclose)
             except OSError, anyio.BrokenResourceError, anyio.ClosedResourceError:
                 # Keep the original cancellation in flight, including deadline expiry.
                 logger.warning("phase=tls_cleanup outcome=close_failed")
@@ -293,6 +300,32 @@ class _Phase:
             self.usage_attempts += contributed
 
 
+async def read_bounded_body(
+    response: httpx2.Response, cap: int, *, owned_stream: bool = False
+) -> bytes:
+    encoding = response.headers.get("content-encoding", "identity")
+    if encoding.lower() != "identity":
+        raise ProviderProtocolError("unexpected_encoding")
+    length = response.headers.get("content-length", "")
+    if length.isascii() and length.isdecimal():
+        digits = length.lstrip("0") or "0"
+        if len(digits) > len(str(cap)) or int(digits) > cap:
+            raise ProviderProtocolError("response_too_large")
+    data = bytearray()
+    # aiter_bytes closes at EOF. An owner that shields close must read the
+    # identity-encoded stream directly and close it explicitly.
+    chunks: AsyncIterator[bytes] = response.aiter_bytes()
+    if owned_stream and not response.is_stream_consumed:
+        if not isinstance(response.stream, httpx2.AsyncByteStream):
+            raise ProviderProtocolError("unexpected_response_stream")
+        chunks = aiter(response.stream)
+    async for chunk in chunks:
+        if len(data) + len(chunk) > cap:
+            raise ProviderProtocolError("response_too_large")
+        data.extend(chunk)
+    return bytes(data)
+
+
 class OllamaTransport:
     def __init__(
         self, *, client: httpx2.AsyncClient, execution: RequestExecutionController
@@ -301,21 +334,9 @@ class OllamaTransport:
         self._execution = execution
 
     async def _read_response(self, response: httpx2.Response, cap: int) -> object:
-        encoding = response.headers.get("content-encoding", "identity")
-        if encoding.lower() != "identity":
-            raise ProviderProtocolError("unexpected_encoding")
-        length = response.headers.get("content-length", "")
-        if length.isascii() and length.isdecimal():
-            digits = length.lstrip("0") or "0"
-            if len(digits) > len(str(cap)) or int(digits) > cap:
-                raise ProviderProtocolError("response_too_large")
-        data = bytearray()
-        async for chunk in response.aiter_bytes():
-            if len(data) + len(chunk) > cap:
-                raise ProviderProtocolError("response_too_large")
-            data.extend(chunk)
+        data = await read_bounded_body(response, cap)
         try:
-            return decode_strict_json(bytes(data))
+            return decode_strict_json(data)
         except ValueError, RecursionError:
             raise ProviderProtocolError("invalid_envelope_json") from None
 
