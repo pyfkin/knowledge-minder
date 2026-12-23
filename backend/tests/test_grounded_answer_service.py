@@ -181,6 +181,7 @@ def test_no_call_discards_prose_and_restores_order(flow: Workflow) -> None:
     assert flow.lookups == [(THIRD, SECOND, ABSENT)]
     assert flow.reads == [(PRIMARY, 1024)]
     planning, final = flow.requests
+    assert "reasoning_effort" not in planning
     assert planning["max_tokens"] == 128 and planning["tool_choice"] == "auto"
     (tool,) = planning["tools"]
     assert tool["function"]["name"] == TOOL

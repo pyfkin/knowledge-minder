@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TypedDict
 
 CHECKS = ("pytest", "Ruff lint", "Ruff format", "mypy", "Import Linter")
-CONTRACTS = ("domain-isolation", "persistence-independence")
+CONTRACTS = ("domain-isolation", "persistence-independence", "application-isolation")
 EXCLUDED_DIRS = {"venv", "__pycache__", "node_modules"}
 
 

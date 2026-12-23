@@ -3,6 +3,7 @@ name = "knowledge-minder-backend"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "mcp==2.4.0",
     "asyncpg==0.32.0",
     "fastapi==0.165.0",
     "httpx2==2.16.2",
@@ -49,6 +50,9 @@ forbidden_modules = [
     "app.*",
     "asyncpg",
     "fastapi",
+    "httpx",
+    "mcp",
+    "openai",
     "httpx2",
     "pydantic",
     "pydantic_settings",
@@ -63,11 +67,40 @@ type = "forbidden"
 source_modules = ["app.database"]
 forbidden_modules = [
     "app.adapters",
+    "app.application",
     "app.main",
+    "app.mcp_server",
     "app.routers",
     "app.schemas",
     "app.services",
     "fastapi",
     "httpx2",
+    "mcp",
     "starlette",
+]
+
+[[tool.importlinter.contracts]]
+id = "application-isolation"
+name = "Agent application is isolated from infrastructure"
+type = "forbidden"
+source_modules = ["app.application"]
+forbidden_modules = [
+    "app.adapters",
+    "app.core",
+    "app.database",
+    "app.main",
+    "app.mcp_server",
+    "app.routers",
+    "app.schemas",
+    "app.services",
+    "asyncpg",
+    "fastapi",
+    "httpx",
+    "httpx2",
+    "mcp",
+    "openai",
+    "pydantic",
+    "pydantic_settings",
+    "starlette",
+    "uvicorn",
 ]

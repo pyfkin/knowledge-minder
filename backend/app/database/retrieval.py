@@ -1,6 +1,7 @@
 import asyncio
 import json
 from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID
 
 from pydantic_settings import SettingsError
@@ -8,8 +9,9 @@ from pydantic_settings import SettingsError
 from app.core.config import DatabaseSettings
 from app.database.documents import document_connection
 from app.database.indexes import DATABASE_FAILURES, ConnectionFactory
+from app.domain.agent import MAX_OBSERVATION_BYTES
 from app.domain.grounded_answers import SourceRetrievalFailed
-from app.domain.retrieval import SearchQuery
+from app.domain.retrieval import ACTIVE_PROFILE, SearchQuery
 
 _CANDIDATE_LIMIT = 20
 _READ_FAILURES = (*DATABASE_FAILURES, ValueError, SettingsError, SourceRetrievalFailed)
@@ -135,3 +137,66 @@ def _decode_candidate(row) -> ChunkCandidate:
         row["context_header"],
         row["content"],
     )
+
+
+# The status row survives the LEFT JOIN while oversized or incomplete bodies
+# stay in PostgreSQL. All checks and the ordered read share one statement snapshot.
+_RUNBOOK = """
+WITH scoped AS (
+    SELECT i.document_id, i.chunk_count
+    FROM document_indexes AS i
+    JOIN documents AS d ON d.id = i.document_id
+    WHERE d.id = $1 AND d.service_name = $2 AND i.profile_hash = $3
+), status AS (
+    SELECT s.document_id,
+           CASE
+             WHEN s.chunk_count <= 0 OR count(c.id) <> s.chunk_count
+                  OR min(c.ordinal) <> 0 OR max(c.ordinal) <> s.chunk_count - 1
+               THEN 'unavailable'
+             WHEN sum(octet_length(c.context_header) + octet_length(c.content)) > $4
+               THEN 'oversized'
+             ELSE 'complete'
+           END AS state
+    FROM scoped AS s
+    LEFT JOIN document_chunks AS c ON c.document_id = s.document_id
+    GROUP BY s.document_id, s.chunk_count
+)
+SELECT s.state, c.id, c.document_id, c.ordinal, c.context_header, c.content
+FROM status AS s
+LEFT JOIN document_chunks AS c
+  ON s.state = 'complete' AND c.document_id = s.document_id
+ORDER BY c.ordinal
+"""
+
+
+class RunbookReader:
+    def __init__(self, connect: ConnectionFactory = _document_connection) -> None:
+        self._connect = connect
+
+    async def read(
+        self, document_id: UUID, service_name: str
+    ) -> Candidates | Literal["oversized"] | None:
+        task = asyncio.current_task()
+        cancellations = task.cancelling() if task is not None else 0
+        try:
+            async with self._connect() as connection:
+                try:
+                    rows = await connection.fetch(
+                        _RUNBOOK,
+                        document_id,
+                        service_name,
+                        ACTIVE_PROFILE.profile_hash,
+                        MAX_OBSERVATION_BYTES,
+                    )
+                except asyncio.CancelledError:
+                    connection.terminate()
+                    raise
+        except _READ_FAILURES:
+            if task is not None and task.cancelling() > cancellations:
+                raise asyncio.CancelledError from None
+            raise SourceRetrievalFailed("runbook_read_failed") from None
+        if not rows or rows[0]["state"] == "unavailable":
+            return None
+        if rows[0]["state"] == "oversized":
+            return "oversized"
+        return tuple(map(_decode_candidate, rows))
