@@ -1,7 +1,7 @@
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
 import pytest
@@ -9,7 +9,7 @@ import pytest
 from app.database.retrieval import ChunkCandidate
 from app.domain.chunking import split_document
 from app.domain.grounded_answers import AnswerInputInvalid
-from app.domain.retrieval import ACTIVE_PROFILE, RetrievedChunk
+from app.domain.retrieval import ACTIVE_PROFILE
 from app.mcp_server.contracts import RUNBOOK, SEARCH, TICKET, catalog
 from app.services.retrieval import HybridRetriever, authorized_search_query
 from eval_dataset import (
@@ -157,15 +157,16 @@ def test_cutoff_from_production_fusion(case_id: str, ranks: list[int]):
         document_ids=tuple(ids[key] for key in case.input.document_keys),
         allowed_document_ids=frozenset(ids.values()),
     )
-    # Observe the real ranked construction order immediately before the serving slice.
-    with patch(
-        "app.services.retrieval.RetrievedChunk", wraps=RetrievedChunk
-    ) as constructed:
-        served = asyncio.run(
-            HybridRetriever(embedder=embedder, reader=reader).retrieve(query=query)
-        )
+    observe = Mock()
+    retriever = HybridRetriever(embedder=embedder, reader=reader, observe=observe)
+    served = asyncio.run(retriever.retrieve(query=query))
     reader.read.assert_awaited_once_with(query, vector)
-    fused = [labels[call.args[0]] for call in constructed.call_args_list]
+    observe.assert_called_once()
+    actual_query, semantic, lexical, ranked, actual_served = observe.call_args.args
+    assert actual_query is query
+    assert (semantic, lexical) == reader.read.return_value
+    assert actual_served is served
+    fused = [labels[chunk.chunk_id] for chunk in ranked]
     relevant = set(case.expected.relevant_chunks)
     assert [rank for rank, label in enumerate(fused, 1) if label in relevant] == ranks
     assert len(relevant.intersection(fused[:5])) / len(relevant) == fixture.recall_at_5

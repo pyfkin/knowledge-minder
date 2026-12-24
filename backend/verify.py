@@ -15,7 +15,7 @@ from typing import TypedDict
 CHECKS = ("pytest", "Ruff lint", "Ruff format", "mypy", "Import Linter")
 CONTRACTS = ("domain-isolation", "persistence-independence", "application-isolation")
 EXCLUDED_DIRS = {"venv", "__pycache__", "node_modules"}
-EVAL_LOADER = "eval_dataset.py"
+EVAL_MODULES = ("eval_dataset.py", "eval_checks.py")
 
 
 class ProcessOptions(TypedDict):
@@ -74,7 +74,7 @@ def copy_sources(source: Path, backend: Path) -> None:
         if not stat.S_ISDIR(checked_metadata(path).st_mode):
             raise ValueError("Invalid source directory")
         copy_tree(path, suffix)
-    for name in ("pyproject.toml", "verify.py", EVAL_LOADER):
+    for name in ("pyproject.toml", "verify.py", *EVAL_MODULES):
         path = source / name
         copy_file(path, backend / name, checked_metadata(path))
 
@@ -176,7 +176,7 @@ def diagnostic_details(step: str, output: str, backend: Path) -> list[str]:
             *backend.glob("app/**/*.py"),
             *backend.glob("tests/**/*.py"),
             backend / "verify.py",
-            backend / EVAL_LOADER,
+            *(backend / module for module in EVAL_MODULES),
         )
     }
 
@@ -276,6 +276,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "tests",
                 "verify.py",
                 "eval_dataset.py",
+                "eval_checks.py",
             ],
             check=False,
             **options,
@@ -300,6 +301,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "tests",
                 "verify.py",
                 "eval_dataset.py",
+                "eval_checks.py",
             ],
             check=False,
             **options,
@@ -323,6 +325,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "tests",
                 "verify.py",
                 "eval_dataset.py",
+                "eval_checks.py",
             ],
             check=False,
             **options,

@@ -1,7 +1,8 @@
 import math
+from collections.abc import Callable
 from uuid import UUID
 
-from app.database.retrieval import CandidateReader, ChunkCandidate
+from app.database.retrieval import CandidateReader, Candidates, ChunkCandidate
 from app.domain.grounded_answers import (
     AnswerConfigurationInvalid,
     AnswerInputInvalid,
@@ -17,6 +18,17 @@ from app.domain.retrieval import (
 )
 
 _RRF_K = 60
+
+type RetrievalObserver = Callable[
+    [
+        SearchQuery,
+        Candidates,
+        Candidates,
+        tuple[RetrievedChunk, ...],
+        tuple[RetrievedChunk, ...],
+    ],
+    None,
+]
 
 
 async def retrieve_chunks(
@@ -68,9 +80,17 @@ def authorized_search_query(
 
 
 class HybridRetriever:
-    def __init__(self, *, embedder: EmbeddingPort, reader: CandidateReader) -> None:
+    def __init__(
+        self,
+        *,
+        embedder: EmbeddingPort,
+        reader: CandidateReader,
+        observe: RetrievalObserver | None = None,
+    ) -> None:
         self._embedder = embedder
         self._reader = reader
+        self._observe = observe
+        self.capture_error: str | None = None
 
     async def retrieve(self, *, query: SearchQuery) -> tuple[RetrievedChunk, ...]:
         if query.profile_hash != ACTIVE_PROFILE.profile_hash:
@@ -111,7 +131,7 @@ class HybridRetriever:
                 fused.values(),
                 key=lambda entry: (-entry[1], entry[2], entry[0].chunk_id),
             )
-            return tuple(
+            ranking = tuple(
                 RetrievedChunk(
                     chunk.chunk_id,
                     chunk.document_id,
@@ -121,6 +141,15 @@ class HybridRetriever:
                     score,
                 )
                 for chunk, score, _ in ranked
-            )[: query.limit]
+            )
+            served = ranking[: query.limit]
         except TypeError, ValueError:
             raise SourceRetrievalFailed("invalid_hybrid_result") from None
+
+        if self._observe is not None:
+            try:
+                self._observe(query, semantic, lexical, ranking, served)
+            except Exception:  # noqa: BLE001 - Isolate optional observer failures only.
+                self.capture_error = "capture_failed"
+                self._observe = None
+        return served

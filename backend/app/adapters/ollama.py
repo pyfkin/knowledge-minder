@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from time import monotonic
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
 import anyio
@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, WithJsonSche
 
 from app.adapters.request_execution import RequestExecutionController, RequestPolicy
 from app.core.config import LLMSettings
+from app.domain.agent import TokenUsage
 from app.domain.documents import require_nonblank, require_valid_text
 from app.domain.grounded_answers import (
     UUID_PATTERN,
@@ -717,6 +718,49 @@ class OllamaGroundedAnswerGenerator(_Ollama):
             return candidate
 
 
+class RagValidationCapture(Protocol):
+    def validated(
+        self, ordinal: int, classification: str, usage: TokenUsage | None, /
+    ) -> None: ...
+
+    def failed(self, channel: str, /) -> None: ...
+
+
+def report_rag_capture_failure(capture: RagValidationCapture, channel: str) -> None:
+    try:
+        capture.failed(channel)
+    except Exception:  # noqa: BLE001 - A broken recorder must not replace the primary outcome.
+        logger.warning("rag_capture_failed")
+
+
+def capture_rag_event[T: RagValidationCapture](
+    capture: T, channel: str, project: Callable[[T], None]
+) -> bool:
+    """Isolate only optional projection and recording from request execution."""
+    try:
+        project(capture)
+    except Exception:  # noqa: BLE001 - Only optional observer code runs here.
+        report_rag_capture_failure(capture, channel)
+        return False
+    return True
+
+
+def _rag_usage(envelope: object) -> TokenUsage | None:
+    usage = envelope.get("usage") if isinstance(envelope, dict) else None
+    if not isinstance(usage, dict):
+        return None
+    prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    if (
+        type(prompt) is not int
+        or type(completion) is not int
+        or min(prompt, completion) < 0
+    ):
+        return None
+    counts = TokenUsage(prompt, completion)
+    total = usage.get("total_tokens", counts.total)
+    return counts if type(total) is int and total == counts.total else None
+
+
 class OllamaRagAnswerGenerator(_Ollama):
     @staticmethod
     def request_body(
@@ -801,7 +845,37 @@ class OllamaRagAnswerGenerator(_Ollama):
             missing_information=missing,
         )
 
-    async def generate(self, *, context: RagContext) -> RagAnswer:
+    async def generate(
+        self, *, context: RagContext, capture: RagValidationCapture | None = None
+    ) -> RagAnswer:
+        # A transport retry also consumes an ordinal, even without an envelope.
+        initial = self._execution.attempts
+
+        def record(envelope: object, classification: str) -> None:
+            nonlocal capture
+            if capture is not None and not capture_rag_event(
+                capture,
+                "usage",
+                lambda observer: observer.validated(
+                    self._execution.attempts - initial,
+                    classification,
+                    _rag_usage(envelope),
+                ),
+            ):
+                capture = None
+
+        def validate(envelope: object) -> RagAnswer:
+            try:
+                candidate = self._candidate(envelope, context)
+            except GroundedAnswerValidationError as exc:
+                record(envelope, exc.reason)
+                raise
+            except GroundedAnswerError as exc:
+                record(envelope, type(exc).__name__)
+                raise
+            record(envelope, "accepted")
+            return candidate
+
         with self._phase("rag_final") as phase:
             if not self.fits(context, self._settings, self._execution.policy):
                 raise AnswerInputTooLarge("request_bytes_exceeded")
@@ -813,7 +887,7 @@ class OllamaRagAnswerGenerator(_Ollama):
                     max_tokens=self._execution.policy.max_output_tokens,
                     feedback=feedback,
                 ),
-                validate=lambda envelope: self._candidate(envelope, context),
+                validate=validate,
                 feedback=RAG_FEEDBACK,
             )
             phase.outcome = (
