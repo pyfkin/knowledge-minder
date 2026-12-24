@@ -92,7 +92,7 @@ Linux
 
 The runner executes database-independent pytest with Hypothesis statistics, Ruff lint with the configured security rules, Ruff format check, mypy, and both Import Linter contracts. All checks use the same installed backend interpreter. The runner continues after an individual check fails where safe and exits zero only when all checks and temporary cleanup succeed.
 
-The command needs no dependency synchronization, external network access, Docker, development database, or real credentials. It copies selected backend files to temporary storage outside the checkout and passes a minimal environment to the tools. Real dotenv files and inherited credentials are excluded from those inputs. OS-level file access and network restrictions require separate controls.
+The command needs no dependency synchronization, external network access, Docker, development database, or real credentials. It copies selected backend files and the two [golden dataset inputs](evals/datasets/README.md) to temporary storage outside the checkout and passes a minimal environment to the tools. Real dotenv files and inherited credentials are excluded from those inputs. OS-level file access and network restrictions require separate controls.
 
 Use the reported step, actual exit code, and available counts or rule and location to investigate failures. The runner omits raw tool output, source snippets, and exception messages. For a preparation or launch failure, check the selected interpreter, installed tools, and access to a writable temporary directory outside the checkout. Obtain approval for any dependency or environment changes under the [Dependency Approval Gate](AGENTS.md#dependency-approval-gate).
 

@@ -15,6 +15,7 @@ from typing import TypedDict
 CHECKS = ("pytest", "Ruff lint", "Ruff format", "mypy", "Import Linter")
 CONTRACTS = ("domain-isolation", "persistence-independence", "application-isolation")
 EXCLUDED_DIRS = {"venv", "__pycache__", "node_modules"}
+EVAL_LOADER = "eval_dataset.py"
 
 
 class ProcessOptions(TypedDict):
@@ -40,10 +41,9 @@ def copy_sources(source: Path, backend: Path) -> None:
         if not stat.S_ISDIR(checked_metadata(parent).st_mode):
             raise ValueError("Invalid backend path")
 
-    def copy_file(path: Path, info: os.stat_result) -> None:
+    def copy_file(path: Path, target: Path, info: os.stat_result) -> None:
         if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
             raise ValueError("Invalid verification input")
-        target = backend / path.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
 
@@ -67,16 +67,27 @@ def copy_sources(source: Path, backend: Path) -> None:
             elif not stat.S_ISREG(info.st_mode):
                 raise ValueError("Invalid source file")
             elif entry.suffix == suffix:
-                copy_file(entry, info)
+                copy_file(entry, backend / entry.relative_to(source), info)
 
     for folder, suffix in (("app", ".py"), ("tests", ".py"), ("migrations", ".sql")):
         path = source / folder
         if not stat.S_ISDIR(checked_metadata(path).st_mode):
             raise ValueError("Invalid source directory")
         copy_tree(path, suffix)
-    for name in ("pyproject.toml", "verify.py"):
+    for name in ("pyproject.toml", "verify.py", EVAL_LOADER):
         path = source / name
-        copy_file(path, checked_metadata(path))
+        copy_file(path, backend / name, checked_metadata(path))
+
+    evals = source.parent / "evals"
+    datasets = evals / "datasets"
+    for directory in (evals, datasets):
+        if not stat.S_ISDIR(checked_metadata(directory).st_mode):
+            raise ValueError("Invalid dataset directory")
+    for name in ("corpus-v1.json", "golden.jsonl"):
+        path = datasets / name
+        copy_file(
+            path, backend.parent / "evals" / "datasets" / name, checked_metadata(path)
+        )
 
 
 def child_environment(workspace: Path) -> dict[str, str]:
@@ -165,6 +176,7 @@ def diagnostic_details(step: str, output: str, backend: Path) -> list[str]:
             *backend.glob("app/**/*.py"),
             *backend.glob("tests/**/*.py"),
             backend / "verify.py",
+            backend / EVAL_LOADER,
         )
     }
 
@@ -263,6 +275,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "app",
                 "tests",
                 "verify.py",
+                "eval_dataset.py",
             ],
             check=False,
             **options,
@@ -286,6 +299,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "app",
                 "tests",
                 "verify.py",
+                "eval_dataset.py",
             ],
             check=False,
             **options,
@@ -308,6 +322,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "app",
                 "tests",
                 "verify.py",
+                "eval_dataset.py",
             ],
             check=False,
             **options,
