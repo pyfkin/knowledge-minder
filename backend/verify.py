@@ -15,7 +15,7 @@ from typing import TypedDict
 CHECKS = ("pytest", "Ruff lint", "Ruff format", "mypy", "Import Linter")
 CONTRACTS = ("domain-isolation", "persistence-independence", "application-isolation")
 EXCLUDED_DIRS = {"venv", "__pycache__", "node_modules"}
-EVAL_MODULES = ("eval_dataset.py", "eval_checks.py")
+EVAL_MODULES = ("eval_dataset.py", "eval_checks.py", "eval_judge.py")
 
 
 class ProcessOptions(TypedDict):
@@ -277,6 +277,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "verify.py",
                 "eval_dataset.py",
                 "eval_checks.py",
+                "eval_judge.py",
             ],
             check=False,
             **options,
@@ -302,6 +303,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "verify.py",
                 "eval_dataset.py",
                 "eval_checks.py",
+                "eval_judge.py",
             ],
             check=False,
             **options,
@@ -326,6 +328,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "verify.py",
                 "eval_dataset.py",
                 "eval_checks.py",
+                "eval_judge.py",
             ],
             check=False,
             **options,

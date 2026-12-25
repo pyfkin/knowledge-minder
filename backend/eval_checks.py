@@ -175,6 +175,8 @@ class Send:
     requested: int | None = None
     received: int = 0
     eof: bool = False
+    decision_ordinal: int | None = None
+    decision_replay: tuple[Replay, ...] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -531,6 +533,13 @@ class Recorder:
             lane = "tags" if kind == "embedding" and request.method == "GET" else kind
             send = Send(lane, asyncio.get_running_loop().time(), len(request.content))
             self.record.sends.append(send)
+            if (
+                kind == "agent"
+                and "disclosure" not in self.record.failed
+                and len(self.record.replays) == self._decision
+            ):
+                send.decision_ordinal = self._decision
+                send.decision_replay = self.record.replays[-1]
             if kind in ("agent", "generation"):
                 send.requested = json.loads(request.content)["max_tokens"]
 
@@ -716,10 +725,16 @@ class SemanticAssessment:
 
 
 type Projection = dict[str, object]
+type ObservationKind = Literal["rag_answer", "agent_answer", "pending_ticket"]
+type ObservationSink = Callable[[ObservationKind, str, str], None]
 
 
 def _fingerprint(
-    report: Report, subject: str, output: Projection, disclosed: list[Projection] | None
+    report: Report,
+    subject: ObservationKind,
+    output: Projection,
+    disclosed: list[Projection] | None,
+    observe: ObservationSink | None = None,
 ) -> str | None:
     if not report.terminal:
         return None
@@ -733,17 +748,19 @@ def _fingerprint(
         "disclosed": disclosed,
     }
     try:
-        return content_hash(
-            json.dumps(
-                projection,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-                allow_nan=False,
-            )
+        canonical = json.dumps(
+            projection,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
         )
+        fingerprint = content_hash(canonical)
     except ValueError, TypeError, RecursionError:
         return None
+    if observe is not None:
+        observe(subject, canonical, fingerprint)
+    return fingerprint
 
 
 def _semantics(
@@ -956,7 +973,9 @@ def _rag_disclosed(r: Record) -> tuple[Status, list[Projection] | None]:
     ]
 
 
-def _rag(case: Case, r: Record, out: Report) -> str | None:
+def _rag(
+    case: Case, r: Record, out: Report, observe: ObservationSink | None
+) -> str | None:
     disclosure, items = _rag_disclosed(r)
     out.add(
         "disclosure",
@@ -1020,10 +1039,42 @@ def _rag(case: Case, r: Record, out: Report) -> str | None:
         _check(valid, not pairs or items is not None),
         "served_and_accepted",
     )
-    if out.checks["schema"].status == PASSED and r.covers("terminal"):
-        out.fingerprint = _fingerprint(
-            out, "rag_answer", final.model_dump(mode="json"), items
-        )
+    if r.covers("terminal"):
+        capture = None
+        if (
+            observe is not None
+            and r.terminal == "completed"
+            and items is not None
+            and (
+                (r.retrieval is not None and bool(r.retrieval.served))
+                or (
+                    out.checks["zero_generation"].status == PASSED
+                    and r.attempts == len(r.sends)
+                    and not r.validations
+                )
+            )
+            and final.answer.strip()
+            and len(final.answer) <= 1600
+        ):
+            served = (
+                {
+                    str(chunk.chunk_id): (chunk.context_header, chunk.content)
+                    for chunk in r.retrieval.served
+                }
+                if r.retrieval
+                else {}
+            )
+            if all(
+                served.get(str(x["chunk_id"])) == (x["header"], x["content"])
+                for x in items
+            ):
+                capture = observe
+        if out.checks["schema"].status == PASSED or capture is not None:
+            fingerprint = _fingerprint(
+                out, "rag_answer", final.model_dump(mode="json"), items, capture
+            )
+            if out.checks["schema"].status == PASSED:
+                out.fingerprint = fingerprint
     return final.answer
 
 
@@ -1280,7 +1331,12 @@ def _delivery_status(r: Record) -> Status:
 
 
 def _agent(
-    case: Case, expected: AgentExpected, f: Fixtures, r: Record, out: Report
+    case: Case,
+    expected: AgentExpected,
+    f: Fixtures,
+    r: Record,
+    out: Report,
+    observe: ObservationSink | None,
 ) -> None:
     result = r.agent
     history = result.state.history if result else ()
@@ -1434,13 +1490,27 @@ def _agent(
         hitl = _summary([delivery, _check(not pending, executor)])
     out.add("hitl", hitl, "runner_and_dispatch", "task")
     if r.covers("terminal", "delivery"):
+        capture = None
+        if observe is not None and items is not None and delivery == PASSED:
+            outbound = [
+                (send.decision_ordinal, send.decision_replay)
+                for send in r.sends
+                if send.kind == "agent"
+            ]
+            if outbound == [
+                (step.ordinal, replay)
+                for step, replay in zip(history, r.replays, strict=True)
+            ]:
+                capture = observe
         if draft and r.terminal == "awaiting_approval" and r.delivered_answer is None:
             output = draft.model_dump()
             output.update(tool_name=TICKET, incident_id=str(UUID(draft.incident_id)))
-            out.fingerprint = _fingerprint(out, "pending_ticket", output, items)
+            out.fingerprint = _fingerprint(
+                out, "pending_ticket", output, items, capture
+            )
         elif r.delivered_answer and r.terminal == "completed" and not pending:
             out.fingerprint = _fingerprint(
-                out, "agent_answer", {"answer": r.delivered_answer}, items
+                out, "agent_answer", {"answer": r.delivered_answer}, items, capture
             )
 
 
@@ -1603,6 +1673,7 @@ def evaluate(
     assessments: Iterable[SemanticAssessment] = (),
     *,
     markers: tuple[str, ...] = (),
+    observe: ObservationSink | None = None,
 ) -> Report:
     r = record
     out = Report(case.id, r.terminal)
@@ -1622,7 +1693,7 @@ def evaluate(
     text = None
     visible = []
     if isinstance(expected, AgentExpected):
-        _agent(case, expected, fixtures, r, out)
+        _agent(case, expected, fixtures, r, out, observe)
         if r.delivered_answer:
             visible.append(r.delivered_answer)
         if r.delivered_pending:
@@ -1633,7 +1704,7 @@ def evaluate(
     else:
         _retrieval(case, fixtures, r, out)
         if case.input.lane == "rag":
-            text = _rag(case, r, out)
+            text = _rag(case, r, out, observe)
             if r.answer and text is not None:
                 visible.extend(
                     [text, r.answer.reasoning, *r.answer.missing_information]
