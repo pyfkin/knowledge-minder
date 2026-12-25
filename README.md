@@ -90,11 +90,27 @@ Linux
 ./backend/.venv/bin/python -I -S -B backend/verify.py
 ```
 
-The runner executes database-independent pytest with Hypothesis statistics, Ruff lint with the configured security rules, Ruff format check, mypy, and both Import Linter contracts. All checks use the same installed backend interpreter. The runner continues after an individual check fails where safe and exits zero only when all checks and temporary cleanup succeed.
+The runner executes the offline evaluation gate, database-independent pytest with Hypothesis statistics, Ruff lint with the configured security rules, Ruff format check, mypy, and the configured Import Linter contracts. All checks use the same installed backend interpreter. The runner continues after an individual check fails where safe and exits zero only when all checks and temporary cleanup succeed.
 
-The command needs no dependency synchronization, external network access, Docker, development database, or real credentials. It copies selected backend files and the two [golden dataset inputs](evals/datasets/README.md) to temporary storage outside the checkout and passes a minimal environment to the tools. Real dotenv files and inherited credentials are excluded from those inputs. OS-level file access and network restrictions require separate controls.
+The command needs no dependency synchronization, external network access, Docker, development database, or real credentials. It copies selected backend files, the two [golden dataset inputs](evals/datasets/README.md), and the [offline reference](evals/baseline.json) to temporary storage outside the checkout and passes a minimal environment to the tools. Real dotenv files and inherited credentials are excluded from those inputs. OS-level file access and network restrictions require separate controls.
 
 Use the reported step, actual exit code, and available counts or rule and location to investigate failures. The runner omits raw tool output, source snippets, and exception messages. For a preparation or launch failure, check the selected interpreter, installed tools, and access to a writable temporary directory outside the checkout. Obtain approval for any dependency or environment changes under the [Dependency Approval Gate](AGENTS.md#dependency-approval-gate).
+
+#### Offline evaluation
+
+The [KM-028 gate](context/specs/21-offline-regression-gate-and-baseline-comparator.md) runs all 18 Golden cases with synthetic trajectories. It checks per-case invariants and compares complete matched quality cohorts with an absolute tolerance of 0.05. Run a standalone comparison from the repository root.
+
+```powershell
+& .\backend\.venv\Scripts\python.exe -E -s -B -X utf8 .\backend\eval_runner.py --compare evals/baseline.json
+```
+
+```sh
+./backend/.venv/bin/python -E -s -B -X utf8 backend/eval_runner.py --compare evals/baseline.json
+```
+
+The gate returns `0` for a complete comparable pass, `1` for a confirmed invariant violation or quality regression, and `2` for incomplete or incompatible measurements without a confirmed violation. A regression line reports the metric, measured and eligible counts, reference, candidate, and signed delta in that order.
+
+To propose a replacement, use the same command with `--write-baseline PATH` in place of `--compare evals/baseline.json`, with a fresh path for the proposed reference. Creation refuses an existing path. Review its identity, case outcomes, and metric diff before explicitly replacing the accepted file. The reference's live section is `null`.
 
 ### Backend CI
 
