@@ -55,4 +55,4 @@ jobs:
             echo "Expected CPython 3.14.10"
             exit 1
           fi
-          ./backend/.venv/bin/python -I -S -B backend/verify.py
+          make check

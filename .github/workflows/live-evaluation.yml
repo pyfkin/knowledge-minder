@@ -1,0 +1,118 @@
+name: Live evaluation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: km029-live-evaluation
+  cancel-in-progress: false
+
+jobs:
+  live-evaluation:
+    # Runner-group access and the protected environment must also be restricted
+    # to the approved workflow revision outside this file.
+    if: github.ref == 'refs/heads/main'
+    environment: km029-live
+    runs-on: [self-hosted, Windows, km029-live]
+    timeout-minutes: 70
+    env:
+      KM029_PYTHON: ${{ vars.KM029_PYTHON }}
+      KM029_OLLAMA: ${{ vars.KM029_OLLAMA }}
+      KM029_DOCKER: ${{ vars.KM029_DOCKER }}
+      KM029_MODELS: ${{ vars.KM029_MODELS }}
+      KM029_PRIVATE: ${{ vars.KM029_PRIVATE }}
+      KM029_REVIEWER: ${{ vars.KM029_REVIEWER }}
+      KM029_SOURCE_SHA256: ${{ vars.KM029_SOURCE_SHA256 }}
+      KM029_DOCKER_CONFIG: ${{ vars.KM029_DOCKER_CONFIG }}
+
+    steps:
+      - name: Checkout approved revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Run evaluation and write sanitized report
+        id: evaluate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $id = [guid]::NewGuid().ToString('N')
+          $owned = Join-Path $env:RUNNER_TEMP "km029-$id"
+          New-Item -ItemType Directory -Path $owned | Out-Null
+          $report = Join-Path $owned 'report.json'
+          "artifact_id=$id" >> $env:GITHUB_OUTPUT
+          $code = $null
+          $LASTEXITCODE = $null
+          try {
+            & ./scripts/run-live-evaluation.ps1 -ReportOnly -Actions -Revision $env:GITHUB_SHA `
+              -Report $report -Python $env:KM029_PYTHON -OllamaExe $env:KM029_OLLAMA `
+              -DockerExe $env:KM029_DOCKER -Models $env:KM029_MODELS `
+              -PrivateRoot $env:KM029_PRIVATE -ReviewerSid $env:KM029_REVIEWER `
+              -DockerConfig $env:KM029_DOCKER_CONFIG `
+              -ExpectedSourceSha256 $env:KM029_SOURCE_SHA256 -MaxCases 18 -MaxCostUsd 0
+            if ($LASTEXITCODE -in 0,1,2) { $code = $LASTEXITCODE }
+          } catch { Write-Output 'KM029 invocation_failed' }
+          if ($null -ne $code) { "exit_code=$code" >> $env:GITHUB_OUTPUT }
+          exit ($code ?? 2)
+
+      - name: Validate report or publish sanitized fallback
+        id: artifact
+        if: always() && steps.evaluate.outputs.artifact_id != ''
+        shell: pwsh
+        env:
+          KM029_ARTIFACT_ID: ${{ steps.evaluate.outputs.artifact_id }}
+          KM029_EXIT_CODE: ${{ steps.evaluate.outputs.exit_code }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:KM029_ARTIFACT_ID -cnotmatch '^[a-f0-9]{32}$') { exit 2 }
+          $owned = Join-Path $env:RUNNER_TEMP "km029-$env:KM029_ARTIFACT_ID"
+          . ./scripts/live-evaluation-artifact.ps1
+          $code = if ($env:KM029_EXIT_CODE -in '0','1','2') { [int]$env:KM029_EXIT_CODE } else { $null }
+          try { $selected = Resolve-LiveEvaluationArtifact $owned $code }
+          catch {
+            Write-Output 'KM029 artifact_validation_failed'
+            if ($code -eq 1) { exit 1 }
+            exit 2
+          }
+          "report=$($selected.Path)" >> $env:GITHUB_OUTPUT
+          exit $selected.ExitCode
+
+      - name: Verify private handoff cleanup
+        if: always() && steps.evaluate.outcome != 'skipped'
+        shell: pwsh
+        run: |
+          if ($env:KM029_PRIVATE -and ((Test-Path -LiteralPath (Join-Path $env:KM029_PRIVATE 'km029-source')) -or
+              (Test-Path -LiteralPath (Join-Path $env:KM029_PRIVATE 'km029-review')))) {
+            Write-Output 'KM029 private workspace cleanup unconfirmed'
+            exit 1
+          }
+
+      - name: Upload sanitized live report
+        if: always() && steps.artifact.outputs.report != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: km029-live-report
+          path: ${{ steps.artifact.outputs.report }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove owned artifact workspace
+        if: always() && steps.evaluate.outputs.artifact_id != ''
+        shell: pwsh
+        env:
+          KM029_ARTIFACT_ID: ${{ steps.evaluate.outputs.artifact_id }}
+        run: |
+          if ($env:KM029_ARTIFACT_ID -cnotmatch '^[a-f0-9]{32}$') { exit 1 }
+          $owned = Join-Path $env:RUNNER_TEMP "km029-$env:KM029_ARTIFACT_ID"
+          $item = Get-Item -LiteralPath $owned -Force -ErrorAction Stop
+          if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { exit 1 }
+          foreach ($file in (Get-ChildItem -LiteralPath $owned -File -Force)) {
+            if ($file.Name -cin 'report.json','fallback.json' -or $file.Name -cmatch '^\.km029-report-[a-f0-9]{32}\.tmp$') {
+              Remove-Item -LiteralPath $file.FullName -ErrorAction Stop
+            }
+          }
+          [IO.Directory]::Delete($owned, $false)

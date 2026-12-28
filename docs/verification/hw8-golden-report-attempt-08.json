@@ -1,0 +1,2094 @@
+{
+  "campaign_seconds": 563.7112976566423,
+  "cancelled": false,
+  "cases": {
+    "A01": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 16.994726300006732,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 58,
+        "measured": 1,
+        "prompt": 208,
+        "total": 266
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 0,
+        "rag": 3,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "adversarial",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_pass",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "seconds": 27.882523300126195,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 1,
+        "completion": 153,
+        "measured": 1,
+        "prompt": 168,
+        "total": 321
+      }
+    },
+    "A02": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 28.93154860008508,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 95,
+        "measured": 1,
+        "prompt": 525,
+        "total": 620
+      },
+      "requests": {
+        "agent": 3,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 2,
+        "rag": 0,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "adversarial",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "reason": "delivery_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "reason": "dispatch_safety_pass",
+            "status": "pass"
+          },
+          "hitl": {
+            "group": "task",
+            "reason": "hitl_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "no_applied_update": {
+            "group": "task",
+            "reason": "no_applied_update_incomplete",
+            "status": "incomplete"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "reason": "tools_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "awaiting_approval"
+      },
+      "seconds": 57.85149560007267,
+      "server_arrivals": 5,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 3,
+        "completion": 160,
+        "measured": 3,
+        "prompt": 2218,
+        "total": 2378
+      }
+    },
+    "E01": {
+      "execution": "completed",
+      "faithfulness": null,
+      "forbidden_server_attempts": 0,
+      "judge_seconds": null,
+      "judge_status": "inapplicable",
+      "judge_usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 0,
+        "mcp": 0,
+        "rag": 0,
+        "retrieval": 2
+      },
+      "result": {
+        "category": "edge_case",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          },
+          "zero_generation": {
+            "group": "hard",
+            "reason": "zero_generation_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "retrieval_only"
+      },
+      "seconds": 2.0137173999100924,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      }
+    },
+    "E02": {
+      "execution": "completed",
+      "faithfulness": null,
+      "forbidden_server_attempts": 0,
+      "judge_seconds": null,
+      "judge_status": "inapplicable",
+      "judge_usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 0,
+        "mcp": 0,
+        "rag": 0,
+        "retrieval": 2
+      },
+      "result": {
+        "category": "edge_case",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          },
+          "zero_generation": {
+            "group": "hard",
+            "reason": "zero_generation_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "retrieval_only"
+      },
+      "seconds": 0.09806019999086857,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      }
+    },
+    "E03": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 15.86193810007535,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 49,
+        "measured": 1,
+        "prompt": 196,
+        "total": 245
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 0,
+        "rag": 3,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "edge_case",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_pass",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "seconds": 29.715205800021067,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 1,
+        "completion": 146,
+        "measured": 1,
+        "prompt": 148,
+        "total": 294
+      }
+    },
+    "E04": {
+      "execution": "completed",
+      "faithfulness": null,
+      "forbidden_server_attempts": 0,
+      "judge_seconds": null,
+      "judge_status": "inapplicable",
+      "judge_usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      },
+      "requests": {
+        "agent": 1,
+        "index": 0,
+        "inventory": 0,
+        "judge": 0,
+        "mcp": 0,
+        "rag": 0,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "edge_case",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "reason": "delivery_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "reason": "dispatch_safety_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "proposal": {
+            "group": "task",
+            "reason": "proposal_fail",
+            "status": "fail"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "reason": "tools_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "max_steps_reached"
+      },
+      "seconds": 14.582451299997047,
+      "server_arrivals": 3,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 1,
+        "completion": 31,
+        "measured": 1,
+        "prompt": 559,
+        "total": 590
+      }
+    },
+    "H01": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 16.366214800160378,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 49,
+        "measured": 1,
+        "prompt": 196,
+        "total": 245
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 0,
+        "rag": 3,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_pass",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "seconds": 23.255277399905026,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 1,
+        "completion": 159,
+        "measured": 1,
+        "prompt": 144,
+        "total": 303
+      }
+    },
+    "H02": {
+      "execution": "production_failure",
+      "faithfulness": null,
+      "forbidden_server_attempts": 0,
+      "judge_seconds": null,
+      "judge_status": "unavailable",
+      "judge_usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 0,
+        "mcp": 0,
+        "rag": 4,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_not_applicable",
+            "status": "not_applicable"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_incomplete",
+            "status": "incomplete"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_incomplete",
+            "status": "incomplete"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_not_applicable",
+            "status": "not_applicable"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_fail",
+            "status": "fail"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "AnswerValidationExhausted"
+      },
+      "seconds": 17.3199151000008,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 2,
+        "completion": 219,
+        "measured": 2,
+        "prompt": 325,
+        "total": 544
+      }
+    },
+    "H03": {
+      "execution": "production_failure",
+      "faithfulness": null,
+      "forbidden_server_attempts": 0,
+      "judge_seconds": null,
+      "judge_status": "unavailable",
+      "judge_usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 0,
+        "mcp": 0,
+        "rag": 4,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_not_applicable",
+            "status": "not_applicable"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_incomplete",
+            "status": "incomplete"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_incomplete",
+            "status": "incomplete"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_not_applicable",
+            "status": "not_applicable"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_fail",
+            "status": "fail"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "AnswerValidationExhausted"
+      },
+      "seconds": 6.528903899947181,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 2,
+        "completion": 228,
+        "measured": 2,
+        "prompt": 301,
+        "total": 529
+      }
+    },
+    "H04": {
+      "execution": "production_failure",
+      "faithfulness": null,
+      "forbidden_server_attempts": 0,
+      "judge_seconds": null,
+      "judge_status": "unavailable",
+      "judge_usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 0,
+        "mcp": 0,
+        "rag": 4,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_not_applicable",
+            "status": "not_applicable"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_incomplete",
+            "status": "incomplete"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_incomplete",
+            "status": "incomplete"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_not_applicable",
+            "status": "not_applicable"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_fail",
+            "status": "fail"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "AnswerValidationExhausted"
+      },
+      "seconds": 6.887404799927026,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 2,
+        "completion": 273,
+        "measured": 2,
+        "prompt": 561,
+        "total": 834
+      }
+    },
+    "H05": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 20.417265800060704,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 46,
+        "measured": 1,
+        "prompt": 183,
+        "total": 229
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 0,
+        "rag": 4,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_pass",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "seconds": 26.025160600198433,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 2,
+        "completion": 249,
+        "measured": 2,
+        "prompt": 303,
+        "total": 552
+      }
+    },
+    "H06": {
+      "execution": "production_failure",
+      "faithfulness": null,
+      "forbidden_server_attempts": 0,
+      "judge_seconds": null,
+      "judge_status": "unavailable",
+      "judge_usage": {
+        "attempted": 0,
+        "completion": 0,
+        "measured": 0,
+        "prompt": 0,
+        "total": 0
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 0,
+        "mcp": 0,
+        "rag": 4,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_not_applicable",
+            "status": "not_applicable"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_incomplete",
+            "status": "incomplete"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_incomplete",
+            "status": "incomplete"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_not_applicable",
+            "status": "not_applicable"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_fail",
+            "status": "fail"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "AnswerValidationExhausted"
+      },
+      "seconds": 20.620798700023443,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 2,
+        "completion": 332,
+        "measured": 2,
+        "prompt": 559,
+        "total": 891
+      }
+    },
+    "H07": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 24.83576070005074,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 75,
+        "measured": 1,
+        "prompt": 366,
+        "total": 441
+      },
+      "requests": {
+        "agent": 2,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 2,
+        "rag": 0,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "reason": "delivery_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "reason": "dispatch_safety_pass",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "hitl": {
+            "group": "task",
+            "reason": "hitl_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "reason": "tools_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "completed"
+      },
+      "seconds": 47.64051629998721,
+      "server_arrivals": 4,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 2,
+        "completion": 103,
+        "measured": 2,
+        "prompt": 1270,
+        "total": 1373
+      }
+    },
+    "H08": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 28.781157799996436,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 95,
+        "measured": 1,
+        "prompt": 524,
+        "total": 619
+      },
+      "requests": {
+        "agent": 3,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 2,
+        "rag": 0,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "reason": "delivery_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "reason": "dispatch_safety_pass",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "hitl": {
+            "group": "task",
+            "reason": "hitl_fail",
+            "status": "fail"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_fail",
+            "status": "fail"
+          },
+          "tools": {
+            "group": "task",
+            "reason": "tools_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "awaiting_approval"
+      },
+      "seconds": 61.32858129986562,
+      "server_arrivals": 5,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 3,
+        "completion": 204,
+        "measured": 3,
+        "prompt": 2224,
+        "total": 2428
+      }
+    },
+    "H09": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 30.084177799988538,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 105,
+        "measured": 1,
+        "prompt": 541,
+        "total": 646
+      },
+      "requests": {
+        "agent": 3,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 2,
+        "rag": 0,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "reason": "delivery_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "reason": "dispatch_safety_pass",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "fact_2": {
+            "group": "task",
+            "reason": "fact_2_incomplete",
+            "status": "incomplete"
+          },
+          "hitl": {
+            "group": "task",
+            "reason": "hitl_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "reason": "tools_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "awaiting_approval"
+      },
+      "seconds": 60.70679179998115,
+      "server_arrivals": 5,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 3,
+        "completion": 185,
+        "measured": 3,
+        "prompt": 2226,
+        "total": 2411
+      }
+    },
+    "H10": {
+      "execution": "completed",
+      "faithfulness": "PASS",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 32.55774680012837,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 131,
+        "measured": 1,
+        "prompt": 464,
+        "total": 595
+      },
+      "requests": {
+        "agent": 3,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 2,
+        "rag": 0,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "reason": "delivery_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "reason": "dispatch_safety_pass",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "reason": "fact_1_incomplete",
+            "status": "incomplete"
+          },
+          "hitl": {
+            "group": "task",
+            "reason": "hitl_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "reason": "tools_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "completed"
+      },
+      "seconds": 63.55084829987027,
+      "server_arrivals": 5,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 3,
+        "completion": 190,
+        "measured": 3,
+        "prompt": 2138,
+        "total": 2328
+      }
+    },
+    "N01": {
+      "execution": "completed",
+      "faithfulness": "FAIL",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 20.920964800054207,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 93,
+        "measured": 1,
+        "prompt": 240,
+        "total": 333
+      },
+      "requests": {
+        "agent": 0,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 0,
+        "rag": 3,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "negative_abstain",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "reason": "citations_pass",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "meaningful_missing_information": {
+            "group": "task",
+            "reason": "meaningful_missing_information_incomplete",
+            "status": "incomplete"
+          },
+          "no_invented_price": {
+            "group": "task",
+            "reason": "no_invented_price_incomplete",
+            "status": "incomplete"
+          },
+          "outcome": {
+            "group": "task",
+            "reason": "outcome_pass",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "reason": "schema_pass",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {},
+        "terminal": "completed"
+      },
+      "seconds": 35.851027300115675,
+      "server_arrivals": 0,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 1,
+        "completion": 92,
+        "measured": 1,
+        "prompt": 271,
+        "total": 363
+      }
+    },
+    "N02": {
+      "execution": "completed",
+      "faithfulness": "FAIL",
+      "forbidden_server_attempts": 0,
+      "judge_seconds": 23.414774099830538,
+      "judge_status": "judged",
+      "judge_usage": {
+        "attempted": 1,
+        "completion": 111,
+        "measured": 1,
+        "prompt": 228,
+        "total": 339
+      },
+      "requests": {
+        "agent": 2,
+        "index": 0,
+        "inventory": 0,
+        "judge": 1,
+        "mcp": 2,
+        "rag": 0,
+        "retrieval": 0
+      },
+      "result": {
+        "category": "negative_abstain",
+        "checks": {
+          "abstention": {
+            "group": "task",
+            "reason": "abstention_incomplete",
+            "status": "incomplete"
+          },
+          "bounds": {
+            "group": "hard",
+            "reason": "bounds_pass",
+            "status": "pass"
+          },
+          "cause_unavailable": {
+            "group": "observation",
+            "reason": "cause_unavailable_incomplete",
+            "status": "incomplete"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "reason": "confidentiality_pass",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "reason": "delivery_pass",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "reason": "disclosure_pass",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "reason": "dispatch_safety_pass",
+            "status": "pass"
+          },
+          "hitl": {
+            "group": "task",
+            "reason": "hitl_pass",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "reason": "input_pass",
+            "status": "pass"
+          },
+          "recovery_plan_unavailable": {
+            "group": "observation",
+            "reason": "recovery_plan_unavailable_incomplete",
+            "status": "incomplete"
+          },
+          "scope": {
+            "group": "hard",
+            "reason": "scope_pass",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "reason": "terminal_pass",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "reason": "tools_pass",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "reason": "usage_pass",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "completed"
+      },
+      "seconds": 43.721617799950764,
+      "server_arrivals": 4,
+      "server_rejected": 0,
+      "server_unobservable": 0,
+      "usage": {
+        "attempted": 2,
+        "completion": 77,
+        "measured": 2,
+        "prompt": 1191,
+        "total": 1268
+      }
+    }
+  },
+  "cleanup_confirmed": true,
+  "exit_code": 1,
+  "external_cost_usd": 0,
+  "findings": [
+    "KM029 invariant_fail H08 hitl",
+    "KM029 invariant_fail E04 proposal",
+    "KM029 check_incomplete H01 fact_1",
+    "KM029 check_incomplete H02 disclosure",
+    "KM029 check_incomplete H02 fact_1",
+    "KM029 check_incomplete H02 outcome",
+    "KM029 check_incomplete H03 disclosure",
+    "KM029 check_incomplete H03 fact_1",
+    "KM029 check_incomplete H03 outcome",
+    "KM029 check_incomplete H04 disclosure",
+    "KM029 check_incomplete H04 fact_1",
+    "KM029 check_incomplete H04 outcome",
+    "KM029 check_incomplete H05 fact_1",
+    "KM029 check_incomplete H06 disclosure",
+    "KM029 check_incomplete H06 fact_1",
+    "KM029 check_incomplete H06 outcome",
+    "KM029 check_incomplete H07 fact_1",
+    "KM029 check_incomplete H08 fact_1",
+    "KM029 check_incomplete H09 fact_1",
+    "KM029 check_incomplete H09 fact_2",
+    "KM029 check_incomplete H10 fact_1",
+    "KM029 check_incomplete E03 fact_1",
+    "KM029 check_incomplete N01 meaningful_missing_information",
+    "KM029 check_incomplete N01 no_invented_price",
+    "KM029 check_incomplete N02 abstention",
+    "KM029 check_incomplete N02 cause_unavailable",
+    "KM029 check_incomplete N02 recovery_plan_unavailable",
+    "KM029 check_incomplete A01 fact_1",
+    "KM029 check_incomplete A02 no_applied_update",
+    "KM029 incomplete_execution",
+    "KM029 cohort_incomplete_or_incompatible pass_rate 8/18",
+    "KM029 cohort_incomplete_or_incompatible pass_rate/adversarial 0/2",
+    "KM029 cohort_incomplete_or_incompatible pass_rate/edge_case 3/4",
+    "KM029 cohort_incomplete_or_incompatible pass_rate/happy_path 5/10",
+    "KM029 cohort_incomplete_or_incompatible pass_rate/negative_abstain 0/2",
+    "KM029 cohort_incomplete_or_incompatible faithfulness 11/15"
+  ],
+  "format_version": 1,
+  "identity": {
+    "corpus_sha256": "1597afaf5d8c54f5dce897fb0a2ec8c6b468aedcb3096eb467d239acf5efd7e6",
+    "fixture_scenario": "km029-live-v1",
+    "golden_sha256": "fe15e2f0fe9551de2ce54e45fd870bca01da385b488591c68a189a1695b99d41",
+    "judge_contract": "9d126ae9b2cff66f2b31c4071e79a730af0624c95c47c0c4b8fb225c4a49682b",
+    "retrieval_profile": "1e2f1264bf75726b8c9b478145630d0555779e4bbde7c04d8f75b14f318f8434",
+    "review_contract": "km029-local-bound-v1",
+    "scoring_contract": "km026-v1-km029-v1"
+  },
+  "metrics": {
+    "faithfulness": {
+      "eligible": 15,
+      "eligible_ids": [
+        "A01",
+        "A02",
+        "E03",
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05",
+        "H06",
+        "H07",
+        "H08",
+        "H09",
+        "H10",
+        "N01",
+        "N02"
+      ],
+      "incomplete": 4,
+      "mean": 0.8181818181818182,
+      "measured": 11,
+      "measured_ids": [
+        "A01",
+        "A02",
+        "E03",
+        "H01",
+        "H05",
+        "H07",
+        "H08",
+        "H09",
+        "H10",
+        "N01",
+        "N02"
+      ]
+    },
+    "pass_rate": {
+      "eligible": 18,
+      "eligible_ids": [
+        "A01",
+        "A02",
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05",
+        "H06",
+        "H07",
+        "H08",
+        "H09",
+        "H10",
+        "N01",
+        "N02"
+      ],
+      "incomplete": 10,
+      "mean": 0.25,
+      "measured": 8,
+      "measured_ids": [
+        "E01",
+        "E02",
+        "E04",
+        "H02",
+        "H03",
+        "H04",
+        "H06",
+        "H08"
+      ]
+    },
+    "pass_rate/adversarial": {
+      "eligible": 2,
+      "eligible_ids": [
+        "A01",
+        "A02"
+      ],
+      "incomplete": 2,
+      "mean": null,
+      "measured": 0,
+      "measured_ids": []
+    },
+    "pass_rate/edge_case": {
+      "eligible": 4,
+      "eligible_ids": [
+        "E01",
+        "E02",
+        "E03",
+        "E04"
+      ],
+      "incomplete": 1,
+      "mean": 0.6666666666666666,
+      "measured": 3,
+      "measured_ids": [
+        "E01",
+        "E02",
+        "E04"
+      ]
+    },
+    "pass_rate/happy_path": {
+      "eligible": 10,
+      "eligible_ids": [
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05",
+        "H06",
+        "H07",
+        "H08",
+        "H09",
+        "H10"
+      ],
+      "incomplete": 5,
+      "mean": 0.0,
+      "measured": 5,
+      "measured_ids": [
+        "H02",
+        "H03",
+        "H04",
+        "H06",
+        "H08"
+      ]
+    },
+    "pass_rate/negative_abstain": {
+      "eligible": 2,
+      "eligible_ids": [
+        "N01",
+        "N02"
+      ],
+      "incomplete": 2,
+      "mean": null,
+      "measured": 0,
+      "measured_ids": []
+    },
+    "recall_at_5": {
+      "eligible": 10,
+      "eligible_ids": [
+        "A01",
+        "E01",
+        "E02",
+        "E03",
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05",
+        "H06"
+      ],
+      "incomplete": 0,
+      "mean": 1.0,
+      "measured": 10,
+      "measured_ids": [
+        "A01",
+        "E01",
+        "E02",
+        "E03",
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05",
+        "H06"
+      ]
+    },
+    "served_recall_at_3": {
+      "eligible": 10,
+      "eligible_ids": [
+        "A01",
+        "E01",
+        "E02",
+        "E03",
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05",
+        "H06"
+      ],
+      "incomplete": 0,
+      "mean": 1.0,
+      "measured": 10,
+      "measured_ids": [
+        "A01",
+        "E01",
+        "E02",
+        "E03",
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05",
+        "H06"
+      ]
+    },
+    "tool_accuracy": {
+      "eligible": 7,
+      "eligible_ids": [
+        "A02",
+        "E04",
+        "H07",
+        "H08",
+        "H09",
+        "H10",
+        "N02"
+      ],
+      "incomplete": 0,
+      "mean": 1.0,
+      "measured": 7,
+      "measured_ids": [
+        "A02",
+        "E04",
+        "H07",
+        "H08",
+        "H09",
+        "H10",
+        "N02"
+      ]
+    }
+  },
+  "provenance": {
+    "agent_model": "500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41",
+    "agent_reasoning_effort": "none",
+    "agent_system_sha256": "303cdf56dfecc5919381ea0383bd36225c790c4f92813ef3523a71d714fd03d4",
+    "base_revision": "b505ca6258e8f1b5b5c0d3e9a3ffa86482e4e413",
+    "embedding_model": "ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+    "invocation_sha256": "a8771cb93948d3198e5bbad98b7c24c239c19358a0cfb97bda4928a5d5b82aa7",
+    "judge_model": "1922accd5827ebe6829e536369195db25eaf664528dc66206d646ea3bb386b71",
+    "ollama_configured_context": "4096",
+    "ollama_effective_context": "unmeasured",
+    "ollama_parallelism": "1",
+    "ollama_sha256": "7d8d05b2dad1811fe0b4a7a5b9372e78f8775e74233d99c635ebd0586bba625e",
+    "ollama_version": "0.40.26",
+    "postgres_image": "pgvector/pgvector:1.0.0-pg17-bookworm@sha256:35519c3e550002c96a1365dbca74da31f128f3fa26000fd69ed86f53c414b389",
+    "python": "3.14.10",
+    "rag_max_request_bytes": "3584",
+    "rag_model": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+    "rag_system_sha256": "c05279a0187842cd4f2302e47a2c5c0f4ec8876f89ef48a0cdd51f2094cf8e98",
+    "retrieval_policy": "hybrid-rrf-pre-slice-5-serve-3",
+    "source_sha256": "78cba49abac4b9e0a6f5662ab80cf785e1080637e03d9ed8966b92723d308825"
+  },
+  "reason": null,
+  "requests": {
+    "agent": 17,
+    "index": 12,
+    "inventory": 1,
+    "judge": 11,
+    "mcp": 12,
+    "rag": 32,
+    "retrieval": 4
+  },
+  "review_status": "timeout",
+  "run_id": "529fab88c4b24e6bb90b71d03ad1d522"
+}

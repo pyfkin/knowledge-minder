@@ -80,6 +80,7 @@ TOLERANCE = Fraction("0.05")
 METRICS: tuple[MetricName, ...] = ("recall_at_5", "served_recall_at_3", "tool_accuracy")
 CATEGORIES = tuple(sorted(set(CASE_CATEGORIES.values())))
 MAX_REFERENCE_BYTES = 64 * 1024
+MAX_LIVE_REFERENCE_BYTES = 128 * 1024
 DIAGNOSTIC_LIMIT = 40
 VECTOR = (1.0,) + (0.0,) * (ACTIVE_PROFILE.dimensions - 1)
 OPERATIONAL_ERRORS = (
@@ -548,7 +549,21 @@ class Offline(Projection):
 class Baseline(Projection):
     format_version: Literal[1]
     offline: Offline
-    live: None
+    live: dict[str, object] | None
+
+    @field_validator("live")
+    @classmethod
+    def live_envelope(cls, value: dict[str, object] | None) -> dict[str, object] | None:
+        if value is not None and value.keys() != {
+            "identity",
+            "provenance",
+            "external_cost_usd",
+            "cases",
+            "faithfulness",
+            "metrics",
+        }:
+            raise ValueError("invalid_live_envelope")
+        return value
 
 
 def measurement_identity() -> dict[str, str]:
@@ -868,33 +883,69 @@ def _validate_reference_case(case: Case, row: CaseResult) -> None:
             raise ValueError("reference_recall_constraints")
 
 
+def reference_data(path: Path, *, selected_lane: bool = False) -> dict[str, object]:
+    with path.open("rb") as stream:
+        data = stream.read(MAX_LIVE_REFERENCE_BYTES + 1)
+    if len(data) > MAX_LIVE_REFERENCE_BYTES:
+        raise ValueError("reference_size")
+    try:
+        if selected_lane:
+            # Keep malformed values local to their lane. The envelope and the
+            # selected lane still reject duplicate names and invalid values.
+            def object_or_invalid(pairs: list[tuple[str, object]]) -> object:
+                value = dict(pairs)
+                return value if len(value) == len(pairs) else object()
+
+            decoded = json.loads(
+                data.decode("utf-8"), object_pairs_hook=object_or_invalid
+            )
+        else:
+            decoded = decode_strict_json(data)
+    except RecursionError:
+        raise ValueError("reference_nesting") from None
+    if (
+        not isinstance(decoded, dict)
+        or type(decoded.get("format_version")) is not int
+        or decoded["format_version"] != 1
+    ):
+        raise ValueError("reference_format")
+    if decoded.get("live") is None and len(data) > MAX_REFERENCE_BYTES:
+        raise ValueError("reference_size")
+    if decoded.keys() != {"format_version", "offline", "live"}:
+        raise ValueError("reference_format")
+    return decoded
+
+
+def read_baseline(path: Path, *, offline_only: bool = False) -> Baseline:
+    decoded = reference_data(path, selected_lane=offline_only)
+    if offline_only:
+        decoded["live"] = None
+    return Baseline.model_validate(decoded)
+
+
 def _reference(
     path: Path, identity: dict[str, str], cases: tuple[Case, ...]
 ) -> tuple[dict[str, Cohort], dict[str, Fraction]]:
-    with path.open("rb") as stream:
-        data = stream.read(MAX_REFERENCE_BYTES + 1)
-    if len(data) > MAX_REFERENCE_BYTES:
-        raise ValueError("reference_size")
-    try:
-        decoded = decode_strict_json(data)
-    except RecursionError:
-        raise ValueError("reference_nesting") from None
-    if not isinstance(decoded, dict) or type(decoded.get("format_version")) is not int:
-        raise ValueError("reference_format")
-    baseline = Baseline.model_validate(decoded)
-    offline = baseline.offline
-    if (
-        offline.identity != identity
-        or not offline.judge_control
-        or {key: row.category for key, row in offline.cases.items()} != CASE_CATEGORIES
-    ):
+    offline = read_baseline(path, offline_only=True).offline
+    if offline.identity != identity or not offline.judge_control:
         raise ValueError("reference_identity")
-    violations, incomplete = _hard_findings(cases, offline.cases)
+    cohorts, exact = reference_metrics(cases, offline.cases)
+    if cohorts != offline.metrics:
+        raise ValueError("reference_aggregates")
+    return cohorts, exact
+
+
+def reference_metrics(
+    cases: tuple[Case, ...], rows: dict[str, CaseResult]
+) -> tuple[dict[str, Cohort], dict[str, Fraction]]:
+    if {key: row.category for key, row in rows.items()} != CASE_CATEGORIES:
+        raise ValueError("reference_case_identity")
+    violations, incomplete = _hard_findings(cases, rows)
     if violations or incomplete:
         raise ValueError("reference_checks")
     reports = []
     for case in cases:
-        row = offline.cases[case.id]
+        row = rows[case.id]
         _validate_reference_case(case, row)
         reports.append(
             Report(
@@ -911,12 +962,49 @@ def _reference(
                 tool_eligible="tool_accuracy" in row.scores,
             )
         )
-    cohorts, exact = _cohorts(cases, offline.cases, tuple(reports))
-    if cohorts != offline.metrics or any(
-        cohort.incomplete for cohort in cohorts.values()
-    ):
+    cohorts, exact = _cohorts(cases, rows, tuple(reports))
+    if any(cohort.incomplete for cohort in cohorts.values()):
         raise ValueError("reference_aggregates")
     return cohorts, exact
+
+
+def compare_cohorts(
+    cohorts: dict[str, Cohort],
+    exact: dict[str, Fraction],
+    reference_cohorts: dict[str, Cohort],
+    reference_means: dict[str, Fraction],
+    violations: list[str],
+    incomplete: list[str],
+    *,
+    prefix: str = "KM028",
+) -> None:
+    for name, cohort in cohorts.items():
+        previous = reference_cohorts.get(name)
+        if (
+            cohort.measured != cohort.eligible
+            or len(cohort.measured_ids) != cohort.measured
+            or (
+                previous
+                and (
+                    previous.eligible_ids != cohort.eligible_ids
+                    or previous.measured_ids != cohort.measured_ids
+                )
+            )
+        ):
+            incomplete.append(
+                f"{prefix} cohort_incomplete_or_incompatible {name} {cohort.measured}/{cohort.eligible}"
+            )
+        elif (
+            previous
+            and name in exact
+            and exact[name] < reference_means[name] - TOLERANCE
+        ):
+            reference_mean, candidate_mean = reference_means[name], exact[name]
+            violations.append(
+                f"{prefix} regression {name} {cohort.measured}/{cohort.eligible} "
+                f"{float(reference_mean):.6f} {float(candidate_mean):.6f} "
+                f"{float(candidate_mean - reference_mean):+.6f}"
+            )
 
 
 def check(
@@ -956,33 +1044,9 @@ def check(
         except OSError, ValueError:
             incomplete.append("KM028 reference_unavailable_or_incompatible")
 
-    for name, cohort in cohorts.items():
-        previous = reference_cohorts.get(name)
-        if (
-            cohort.measured != cohort.eligible
-            or len(cohort.measured_ids) != cohort.measured
-            or (
-                previous
-                and (
-                    previous.eligible_ids != cohort.eligible_ids
-                    or previous.measured_ids != cohort.measured_ids
-                )
-            )
-        ):
-            incomplete.append(
-                f"KM028 cohort_incomplete_or_incompatible {name} {cohort.measured}/{cohort.eligible}"
-            )
-        elif (
-            previous
-            and name in exact
-            and exact[name] < reference_means[name] - TOLERANCE
-        ):
-            reference_mean, candidate_mean = reference_means[name], exact[name]
-            violations.append(
-                f"KM028 regression {name} {cohort.measured}/{cohort.eligible} "
-                f"{float(reference_mean):.6f} {float(candidate_mean):.6f} "
-                f"{float(candidate_mean - reference_mean):+.6f}"
-            )
+    compare_cohorts(
+        cohorts, exact, reference_cohorts, reference_means, violations, incomplete
+    )
 
     if not violations and not incomplete and write is not None:
         try:
@@ -1030,12 +1094,18 @@ def check(
 
 
 def main() -> int:
+    import sys
+
+    logging.disable(logging.CRITICAL)
+    if "--live" in sys.argv[1:]:
+        from eval_live import live_main
+
+        return live_main(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--compare", type=Path, metavar="PATH")
     mode.add_argument("--write-baseline", type=Path, metavar="PATH")
     args = parser.parse_args()
-    logging.disable(logging.CRITICAL)
     try:
         corpus, cases = load_dataset()
         identity = measurement_identity()

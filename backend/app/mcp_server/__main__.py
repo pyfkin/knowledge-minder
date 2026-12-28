@@ -1,5 +1,7 @@
 import logging
+from collections.abc import Callable
 
+import httpx2
 import uvicorn
 
 from app.adapters.embeddings import OllamaEmbeddingAdapter, make_embedding_http_client
@@ -15,14 +17,22 @@ from app.services.retrieval import HybridRetriever
 
 
 class _IncidentRetriever:
+    def __init__(
+        self, transport: Callable[[], httpx2.AsyncBaseTransport] | None = None
+    ) -> None:
+        self._transport = transport
+
     async def retrieve(self, *, query: SearchQuery) -> tuple[RetrievedChunk, ...]:
         execution = RequestExecutionController(
             RequestPolicy(), max_attempts=5, outstanding=3
         )
 
         async def run() -> tuple[RetrievedChunk, ...]:
+            settings = load_embedding_settings()
             async with _owned_client(
-                make_embedding_http_client(load_embedding_settings())
+                make_embedding_http_client(settings)
+                if self._transport is None
+                else make_embedding_http_client(settings, transport=self._transport())
             ) as client:
                 return await HybridRetriever(
                     embedder=OllamaEmbeddingAdapter(client=client, execution=execution),

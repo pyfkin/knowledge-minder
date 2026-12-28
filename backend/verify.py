@@ -22,7 +22,13 @@ CHECKS = (
 )
 CONTRACTS = ("domain-isolation", "persistence-independence", "application-isolation")
 EXCLUDED_DIRS = {"venv", "__pycache__", "node_modules"}
-EVAL_MODULES = ("eval_dataset.py", "eval_checks.py", "eval_judge.py", "eval_runner.py")
+EVAL_MODULES = (
+    "eval_dataset.py",
+    "eval_checks.py",
+    "eval_judge.py",
+    "eval_runner.py",
+    "eval_live.py",
+)
 EVAL_DIAGNOSTIC = re.compile(
     r"KM028 (?:comparable_pass|case_coverage|judge_control_incomplete|"
     r"reference_unavailable_or_incompatible|measurement_failed|"
@@ -329,6 +335,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "eval_checks.py",
                 "eval_judge.py",
                 "eval_runner.py",
+                "eval_live.py",
             ],
             check=False,
             **options,
@@ -356,6 +363,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "eval_checks.py",
                 "eval_judge.py",
                 "eval_runner.py",
+                "eval_live.py",
             ],
             check=False,
             **options,
@@ -382,6 +390,7 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "eval_checks.py",
                 "eval_judge.py",
                 "eval_runner.py",
+                "eval_live.py",
             ],
             check=False,
             **options,

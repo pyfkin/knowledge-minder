@@ -87,7 +87,7 @@ Windows PowerShell
 Linux
 
 ```sh
-./backend/.venv/bin/python -I -S -B backend/verify.py
+make check
 ```
 
 The runner executes the offline evaluation gate, database-independent pytest with Hypothesis statistics, Ruff lint with the configured security rules, Ruff format check, mypy, and the configured Import Linter contracts. All checks use the same installed backend interpreter. The runner continues after an individual check fails where safe and exits zero only when all checks and temporary cleanup succeed.
@@ -110,6 +110,18 @@ The [KM-028 gate](context/specs/21-offline-regression-gate-and-baseline-comparat
 
 The gate returns `0` for a complete comparable pass, `1` for a confirmed invariant violation or quality regression, and `2` for incomplete or incompatible measurements without a confirmed violation. A regression line reports the metric, measured and eligible counts, reference, candidate, and signed delta in that order.
 
+#### Live evaluation
+
+The [KM-029 specification](context/specs/22-live-evaluation-and-hw8-delivery.md) defines the one-shot Windows campaign, pinned local Ollama and disposable PostgreSQL requirements, and review and release gates. The [HW8 release record](docs/verification/hw8-release.md) tracks the evidence separately from the offline reference.
+
+After separate campaign approval, use `scripts/run-live-evaluation.ps1` with the reviewed revision and `-ExpectedSourceSha256`, absolute executable and model paths, and an owner-controlled private root outside the checkout. Use `-ReportOnly` for the HW8 Golden report. `-WriteBaseline` and `-Compare` remain available for separately approved live references. The launcher copies the measurement source and frozen inputs into a dotenv-free workspace and checks the expected source manifest hash before startup. Port 11434 must be free for its owned Ollama process. Docker must already be running with the pinned image present in the local `desktop-linux` named-pipe context.
+
+Supply `-DockerConfig` with a dedicated credential-free Docker CLI context fixture. Use the existing locked Python environment and approved Ollama executable, model store and Judge template. The report labels the 4,096-token setting as configured and leaves effective context unmeasured. Standalone qualification evidence and a runtime receipt are not required.
+
+After teardown, the launcher prints `KM029 local_review_ready` if review is needed. Open `<PrivateRoot>\km029-review\request.json` locally. Create `response.pending.json` in that directory with the matching `run_id` and `decisions` array, fill the requested statuses as `confirmed_pass` or `confirmed_fail`, then rename it to `response.json` in the same directory. The handoff closes after 20 minutes locally or five minutes in Actions. The JSON report path is separate from the private root. Residual private workspace files block the next campaign until the owner clears them.
+
+The [manual workflow](.github/workflows/live-evaluation.yml) uses the same launcher in report-only mode with a 70-minute timeout. Its protected environment and dedicated Windows runner require separate approval and configuration. Configure `KM029_PYTHON`, `KM029_OLLAMA`, `KM029_DOCKER`, `KM029_MODELS`, `KM029_PRIVATE`, `KM029_REVIEWER`, `KM029_SOURCE_SHA256` and `KM029_DOCKER_CONFIG` on the protected GitHub Actions environment. The reviewer value is the authorized Windows security identifier. The workflow uploads the sanitized JSON report with seven-day retention. Runner provisioning and dispatch require separate authorization. Workflow configuration is distinct from an observed dispatch and artifact upload.
+
 To propose a replacement, use the same command with `--write-baseline PATH` in place of `--compare evals/baseline.json`, with a fresh path for the proposed reference. Creation refuses an existing path. Review its identity, case outcomes, and metric diff before explicitly replacing the accepted file. The reference's live section is `null`.
 
 ### Backend CI
@@ -121,7 +133,7 @@ Provisioning uses the network to install uv 0.13.10 with an explicit archive che
 ```sh
 uv python install 3.14.10
 uv sync --locked --directory backend
-./backend/.venv/bin/python -I -S -B backend/verify.py
+make check
 ```
 
 The final command runs in a separate verification step and needs no application secrets, PostgreSQL, Ollama, or external services. The hosted runner retains network access. Hosted Linux CI execution is pending.

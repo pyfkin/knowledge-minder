@@ -80,7 +80,7 @@ def test_absolute_tolerance_boundary(suite, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "damage", ["missing", "duplicate", "identity", "live", "cohort"]
+    "damage", ["missing", "duplicate", "missing_live", "identity", "cohort"]
 )
 def test_incompatible_reference(suite, reference, damage):
     cases, _, reports, judge = suite
@@ -90,10 +90,10 @@ def test_incompatible_reference(suite, reference, damage):
         reference.write_bytes(b'{"format_version":1,"format_version":1}')
     else:
         baseline = json.loads(reference.read_bytes())
-        if damage == "identity":
+        if damage == "missing_live":
+            del baseline["live"]
+        elif damage == "identity":
             baseline["offline"]["identity"]["scoring_contract"] = "different"
-        elif damage == "live":
-            baseline["live"] = baseline["offline"]
         else:
             cohort = baseline["offline"]["metrics"]["recall_at_5"]
             cohort["eligible_ids"][0] = cohort["measured_ids"][0] = "A02"
