@@ -3,12 +3,19 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from sys import exception
+from typing import Protocol
 from uuid import UUID
 
 import httpx2
 
 from app.adapters.embeddings import OllamaEmbeddingAdapter, make_embedding_http_client
-from app.adapters.ollama import OllamaRagAnswerGenerator, make_llm_http_client
+from app.adapters.ollama import (
+    OllamaRagAnswerGenerator,
+    RagValidationCapture,
+    capture_rag_event,
+    make_llm_http_client,
+    report_rag_capture_failure,
+)
 from app.adapters.request_execution import RequestExecutionController, RequestPolicy
 from app.core.config import (
     load_embedding_settings,
@@ -16,12 +23,38 @@ from app.core.config import (
     load_rag_document_scope,
 )
 from app.database.retrieval import CandidateReader
-from app.domain.grounded_answers import AnswerInputTooLarge, ProviderRequestFailed
+from app.domain.grounded_answers import (
+    AnswerInputTooLarge,
+    GroundedAnswerError,
+    ProviderRequestFailed,
+)
 from app.domain.rag_answers import RagAnswer, RagContext
 from app.services.grounded_answers import AnswerControl, Progress, ProgressCallback
-from app.services.retrieval import HybridRetriever, authorized_search_query
+from app.services.retrieval import (
+    HybridRetriever,
+    RetrievalObserver,
+    authorized_search_query,
+)
 
 logger = logging.getLogger(__name__)
+
+
+class RagCapture(RagValidationCapture, Protocol):
+    def started(
+        self, deadline: float, policy: RequestPolicy, max_attempts: int, /
+    ) -> None: ...
+
+    def generation_limit(self, max_request_bytes: int, /) -> None: ...
+
+    def finished(
+        self,
+        attempts: int,
+        transport_retries: int,
+        terminal: str,
+        answer: RagAnswer | None,
+        stopped: float,
+        /,
+    ) -> None: ...
 
 
 @asynccontextmanager
@@ -67,9 +100,39 @@ async def answer_question(
     document_ids: tuple[UUID, ...],
     on_progress: ProgressCallback,
     control: AnswerControl,
+    embedding_transport: httpx2.AsyncBaseTransport | None = None,
+    generation_transport: httpx2.AsyncBaseTransport | None = None,
+    observe: RetrievalObserver | None = None,
+    capture: RagCapture | None = None,
 ) -> RagAnswer:
     policy = RequestPolicy()
     execution = RequestExecutionController(policy, max_attempts=5, outstanding=3)
+    bounds = capture
+
+    def start(deadline: float) -> None:
+        nonlocal bounds
+        control.on_start(deadline)
+        if bounds is not None and not capture_rag_event(
+            bounds,
+            "bounds",
+            lambda observer: observer.started(deadline, policy, execution.max_attempts),
+        ):
+            bounds = None
+
+    def finish(terminal: str, answer: RagAnswer | None = None) -> None:
+        if capture is not None:
+            stopped = asyncio.get_running_loop().time()
+            capture_rag_event(
+                capture,
+                "terminal",
+                lambda observer: observer.finished(
+                    execution.attempts,
+                    execution.transport_retries,
+                    terminal,
+                    answer,
+                    stopped,
+                ),
+            )
 
     async def report(stage: Progress) -> None:
         execution.remaining()
@@ -85,13 +148,22 @@ async def answer_question(
             allowed_document_ids=load_rag_document_scope(),
         )
         await report(Progress.RETRIEVING)
+        embedding_settings = load_embedding_settings()
         async with _owned_client(
-            make_embedding_http_client(load_embedding_settings())
+            make_embedding_http_client(embedding_settings)
+            if embedding_transport is None
+            else make_embedding_http_client(
+                embedding_settings, transport=embedding_transport
+            )
         ) as client:
-            chunks = await HybridRetriever(
+            retriever = HybridRetriever(
                 embedder=OllamaEmbeddingAdapter(client=client, execution=execution),
                 reader=CandidateReader(),
-            ).retrieve(query=query)
+                observe=observe,
+            )
+            chunks = await retriever.retrieve(query=query)
+            if capture is not None and retriever.capture_error:
+                report_rag_capture_failure(capture, "retrieval")
         execution.remaining()
         if not chunks:
             return RagAnswer(
@@ -103,6 +175,12 @@ async def answer_question(
             )
 
         settings = load_llm_settings()
+        if bounds is not None:
+            capture_rag_event(
+                bounds,
+                "bounds",
+                lambda observer: observer.generation_limit(settings.max_request_bytes),
+            )
         context = RagContext(question, ())
         for chunk in chunks:
             proposed = RagContext(question, (*context.chunks, chunk))
@@ -113,13 +191,28 @@ async def answer_question(
             raise AnswerInputTooLarge("evidence_does_not_fit")
 
         await report(Progress.GENERATING)
-        async with _owned_client(make_llm_http_client(settings)) as client:
+        async with _owned_client(
+            make_llm_http_client(settings)
+            if generation_transport is None
+            else make_llm_http_client(settings, transport=generation_transport)
+        ) as client:
             return await OllamaRagAnswerGenerator(
                 settings=settings, client=client, execution=execution
-            ).generate(context=context)
+            ).generate(context=context, capture=capture)
 
     control.execution = execution
     try:
-        return await execution.run(run, on_start=control.on_start)
+        answer = await execution.run(
+            run, on_start=control.on_start if capture is None else start
+        )
+    except GroundedAnswerError as exc:
+        finish(type(exc).__name__)
+        raise
+    except asyncio.CancelledError:
+        finish("cancelled")
+        raise
+    else:
+        finish("completed", answer)
+        return answer
     finally:
         control.execution = None

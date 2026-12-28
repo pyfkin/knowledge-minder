@@ -12,9 +12,38 @@ import tomllib
 from pathlib import Path
 from typing import TypedDict
 
-CHECKS = ("pytest", "Ruff lint", "Ruff format", "mypy", "Import Linter")
+CHECKS = (
+    "Offline evaluation",
+    "pytest",
+    "Ruff lint",
+    "Ruff format",
+    "mypy",
+    "Import Linter",
+)
 CONTRACTS = ("domain-isolation", "persistence-independence", "application-isolation")
 EXCLUDED_DIRS = {"venv", "__pycache__", "node_modules"}
+EVAL_MODULES = (
+    "eval_dataset.py",
+    "eval_checks.py",
+    "eval_judge.py",
+    "eval_runner.py",
+    "eval_live.py",
+)
+EVAL_DIAGNOSTIC = re.compile(
+    r"KM028 (?:comparable_pass|case_coverage|judge_control_incomplete|"
+    r"reference_unavailable_or_incompatible|measurement_failed|"
+    r"(?:case_missing|case_incomplete) [HENA][0-9]{2}|"
+    r"case_execution_failed [HENA][0-9]{2}(?: mcp_(?:startup|shutdown)_failed)?|"
+    r"(?:invariant_fail|check_incomplete) [HENA][0-9]{2} "
+    r"(?:bounds|usage|scope|confidentiality|terminal|input|dispatch_safety|"
+    r"delivery|disclosure|tools|proposal|hitl|schema|citations|outcome|zero_generation|"
+    r"fact_[12]|no_invented_price|meaningful_missing_information|abstention|"
+    r"cause_unavailable|recovery_plan_unavailable|no_applied_update|unrecognized_check)|"
+    r"(?:cohort_incomplete_or_incompatible|regression) "
+    r"(?:recall_at_5|served_recall_at_3|tool_accuracy|"
+    r"pass_rate(?:/(?:happy_path|edge_case|negative_abstain|adversarial))?) "
+    r"[0-9]{1,2}/[0-9]{1,2}(?: [01]\.[0-9]{6} [01]\.[0-9]{6} [+-][01]\.[0-9]{6})?)"
+)
 
 
 class ProcessOptions(TypedDict):
@@ -40,10 +69,9 @@ def copy_sources(source: Path, backend: Path) -> None:
         if not stat.S_ISDIR(checked_metadata(parent).st_mode):
             raise ValueError("Invalid backend path")
 
-    def copy_file(path: Path, info: os.stat_result) -> None:
+    def copy_file(path: Path, target: Path, info: os.stat_result) -> None:
         if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
             raise ValueError("Invalid verification input")
-        target = backend / path.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, target)
 
@@ -67,16 +95,34 @@ def copy_sources(source: Path, backend: Path) -> None:
             elif not stat.S_ISREG(info.st_mode):
                 raise ValueError("Invalid source file")
             elif entry.suffix == suffix:
-                copy_file(entry, info)
+                copy_file(entry, backend / entry.relative_to(source), info)
 
     for folder, suffix in (("app", ".py"), ("tests", ".py"), ("migrations", ".sql")):
         path = source / folder
         if not stat.S_ISDIR(checked_metadata(path).st_mode):
             raise ValueError("Invalid source directory")
         copy_tree(path, suffix)
-    for name in ("pyproject.toml", "verify.py"):
+    for name in ("pyproject.toml", "verify.py", *EVAL_MODULES):
         path = source / name
-        copy_file(path, checked_metadata(path))
+        copy_file(path, backend / name, checked_metadata(path))
+
+    evals = source.parent / "evals"
+    datasets = evals / "datasets"
+    for directory in (evals, datasets):
+        if not stat.S_ISDIR(checked_metadata(directory).st_mode):
+            raise ValueError("Invalid dataset directory")
+    for name in ("corpus-v1.json", "golden.jsonl"):
+        path = datasets / name
+        copy_file(
+            path, backend.parent / "evals" / "datasets" / name, checked_metadata(path)
+        )
+    reference = evals / "baseline.json"
+    try:
+        info = checked_metadata(reference)
+    except FileNotFoundError:
+        # Let the gate classify a missing reference alongside candidate findings.
+        return
+    copy_file(reference, backend.parent / "evals" / "baseline.json", info)
 
 
 def child_environment(workspace: Path) -> dict[str, str]:
@@ -132,6 +178,10 @@ def pytest_summary(output: str) -> list[str]:
 
 
 def diagnostic_details(step: str, output: str, backend: Path) -> list[str]:
+    if step == "Offline evaluation":
+        return [
+            line for line in output.splitlines() if EVAL_DIAGNOSTIC.fullmatch(line)
+        ][:40]
     if step == "pytest":
         return pytest_summary(output)
     if step == "Import Linter":
@@ -165,6 +215,7 @@ def diagnostic_details(step: str, output: str, backend: Path) -> list[str]:
             *backend.glob("app/**/*.py"),
             *backend.glob("tests/**/*.py"),
             backend / "verify.py",
+            *(backend / module for module in EVAL_MODULES),
         )
     }
 
@@ -217,6 +268,23 @@ def diagnostic_details(step: str, output: str, backend: Path) -> list[str]:
 
 def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[str]:
     # The executable and tool arguments are fixed by the verified runtime and this file.
+    if step == "Offline evaluation":
+        return subprocess.run(
+            [
+                sys.executable,
+                "-E",
+                "-s",
+                "-B",
+                "-X",
+                "utf8",
+                "eval_runner.py",
+                "--compare",
+                "../evals/baseline.json",
+            ],
+            check=False,
+            timeout=30,
+            **options,
+        )
     if step == "pytest":
         return subprocess.run(
             [
@@ -263,6 +331,11 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "app",
                 "tests",
                 "verify.py",
+                "eval_dataset.py",
+                "eval_checks.py",
+                "eval_judge.py",
+                "eval_runner.py",
+                "eval_live.py",
             ],
             check=False,
             **options,
@@ -286,6 +359,11 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "app",
                 "tests",
                 "verify.py",
+                "eval_dataset.py",
+                "eval_checks.py",
+                "eval_judge.py",
+                "eval_runner.py",
+                "eval_live.py",
             ],
             check=False,
             **options,
@@ -308,6 +386,11 @@ def run_tool(step: str, options: ProcessOptions) -> subprocess.CompletedProcess[
                 "app",
                 "tests",
                 "verify.py",
+                "eval_dataset.py",
+                "eval_checks.py",
+                "eval_judge.py",
+                "eval_runner.py",
+                "eval_live.py",
             ],
             check=False,
             **options,
@@ -345,6 +428,10 @@ def run_checks(workspace: Path) -> int:
     for step in CHECKS:
         try:
             result = run_tool(step, options)
+        except subprocess.TimeoutExpired:
+            print(f"{step}: timed out (measurement incomplete)")
+            status = status or 2
+            continue
         except OSError:
             print(f"{step}: unable to launch (child exit code unavailable)")
             status = status or 1

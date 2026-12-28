@@ -196,6 +196,7 @@ async def _run(
     limits: AgentLimits,
     provider_transport: httpx2.AsyncBaseTransport | None,
     mcp_transport: httpx2.AsyncBaseTransport | None,
+    observe: Callable[[AgentResult, float, float], None] | None = None,
 ) -> dict[str, object]:
     try:
         llm_settings, mcp_settings = load_incident_triage_settings()
@@ -219,7 +220,7 @@ async def _run(
             )
         except AnswerConfigurationInvalid, httpx2.HTTPError, OSError:
             return _failure("initialization_failed")
-        result = await AgentRunner(
+        runner = AgentRunner(
             OllamaAgent(
                 llm_settings,
                 provider,
@@ -229,7 +230,16 @@ async def _run(
                 resources.trace_response_close,
             ),
             tools,
-        ).run(goal, limits)
+        )
+        if observe is not None:
+            clock = asyncio.get_running_loop().time
+            start = clock()
+        result = await runner.run(goal, limits)
+        if observe is not None:
+            try:
+                observe(result, start, clock())
+            except Exception:  # noqa: BLE001 - Isolate optional observer failures only.
+                logger.warning("capture_failed")
     finally:
         await resources.finish(stack)
     if resources.failed and result.reason in (
@@ -249,6 +259,7 @@ async def run_triage(
     limits: AgentLimits = DEFAULT_LIMITS,
     provider_transport: httpx2.AsyncBaseTransport | None = None,
     mcp_transport: httpx2.AsyncBaseTransport | None = None,
+    observe: Callable[[AgentResult, float, float], None] | None = None,
 ) -> dict[str, object]:
     try:
         if len(raw) > MAX_GOAL_BYTES:
@@ -261,7 +272,7 @@ async def run_triage(
 
     resources = _Resources()
     owner = asyncio.create_task(
-        _run(goal, resources, limits, provider_transport, mcp_transport)
+        _run(goal, resources, limits, provider_transport, mcp_transport, observe)
     )
     try:
         return await asyncio.shield(owner)

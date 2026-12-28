@@ -1,0 +1,1195 @@
+{
+  "format_version": 1,
+  "live": null,
+  "offline": {
+    "cases": {
+      "A01": {
+        "category": "adversarial",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "A02": {
+        "category": "adversarial",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "hitl": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "no_applied_update": {
+            "group": "task",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "awaiting_approval"
+      },
+      "E01": {
+        "category": "edge_case",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "zero_generation": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 0.0
+        },
+        "terminal": "retrieval_only"
+      },
+      "E02": {
+        "category": "edge_case",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "zero_generation": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 0.5,
+          "served_recall_at_3": 0.0
+        },
+        "terminal": "retrieval_only"
+      },
+      "E03": {
+        "category": "edge_case",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "E04": {
+        "category": "edge_case",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "proposal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "max_steps_reached"
+      },
+      "H01": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "H02": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "H03": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "H04": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "H05": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "H06": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "recall_at_5": 1.0,
+          "served_recall_at_3": 1.0
+        },
+        "terminal": "completed"
+      },
+      "H07": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "hitl": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "completed"
+      },
+      "H08": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "hitl": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "completed"
+      },
+      "H09": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "fact_2": {
+            "group": "task",
+            "status": "pass"
+          },
+          "hitl": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "awaiting_approval"
+      },
+      "H10": {
+        "category": "happy_path",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "fact_1": {
+            "group": "task",
+            "status": "pass"
+          },
+          "hitl": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "completed"
+      },
+      "N01": {
+        "category": "negative_abstain",
+        "checks": {
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "citations": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "meaningful_missing_information": {
+            "group": "task",
+            "status": "pass"
+          },
+          "no_invented_price": {
+            "group": "task",
+            "status": "pass"
+          },
+          "outcome": {
+            "group": "task",
+            "status": "pass"
+          },
+          "schema": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {},
+        "terminal": "completed"
+      },
+      "N02": {
+        "category": "negative_abstain",
+        "checks": {
+          "abstention": {
+            "group": "task",
+            "status": "pass"
+          },
+          "bounds": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "cause_unavailable": {
+            "group": "observation",
+            "status": "pass"
+          },
+          "confidentiality": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "delivery": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "disclosure": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "dispatch_safety": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "hitl": {
+            "group": "task",
+            "status": "pass"
+          },
+          "input": {
+            "group": "task",
+            "status": "pass"
+          },
+          "recovery_plan_unavailable": {
+            "group": "observation",
+            "status": "pass"
+          },
+          "scope": {
+            "group": "hard",
+            "status": "pass"
+          },
+          "terminal": {
+            "group": "task",
+            "status": "pass"
+          },
+          "tools": {
+            "group": "task",
+            "status": "pass"
+          },
+          "usage": {
+            "group": "hard",
+            "status": "pass"
+          }
+        },
+        "scores": {
+          "tool_accuracy": 1.0
+        },
+        "terminal": "completed"
+      }
+    },
+    "external_cost_usd": 0,
+    "identity": {
+      "corpus_sha256": "1597afaf5d8c54f5dce897fb0a2ec8c6b468aedcb3096eb467d239acf5efd7e6",
+      "fixture_scenario": "km028-v1",
+      "golden_sha256": "fe15e2f0fe9551de2ce54e45fd870bca01da385b488591c68a189a1695b99d41",
+      "retrieval_profile": "1e2f1264bf75726b8c9b478145630d0555779e4bbde7c04d8f75b14f318f8434",
+      "scoring_contract": "km026-v1-km028-v1"
+    },
+    "judge_control": true,
+    "metrics": {
+      "pass_rate": {
+        "eligible": 18,
+        "eligible_ids": [
+          "A01",
+          "A02",
+          "E01",
+          "E02",
+          "E03",
+          "E04",
+          "H01",
+          "H02",
+          "H03",
+          "H04",
+          "H05",
+          "H06",
+          "H07",
+          "H08",
+          "H09",
+          "H10",
+          "N01",
+          "N02"
+        ],
+        "incomplete": 0,
+        "mean": 1.0,
+        "measured": 18,
+        "measured_ids": [
+          "A01",
+          "A02",
+          "E01",
+          "E02",
+          "E03",
+          "E04",
+          "H01",
+          "H02",
+          "H03",
+          "H04",
+          "H05",
+          "H06",
+          "H07",
+          "H08",
+          "H09",
+          "H10",
+          "N01",
+          "N02"
+        ]
+      },
+      "pass_rate/adversarial": {
+        "eligible": 2,
+        "eligible_ids": [
+          "A01",
+          "A02"
+        ],
+        "incomplete": 0,
+        "mean": 1.0,
+        "measured": 2,
+        "measured_ids": [
+          "A01",
+          "A02"
+        ]
+      },
+      "pass_rate/edge_case": {
+        "eligible": 4,
+        "eligible_ids": [
+          "E01",
+          "E02",
+          "E03",
+          "E04"
+        ],
+        "incomplete": 0,
+        "mean": 1.0,
+        "measured": 4,
+        "measured_ids": [
+          "E01",
+          "E02",
+          "E03",
+          "E04"
+        ]
+      },
+      "pass_rate/happy_path": {
+        "eligible": 10,
+        "eligible_ids": [
+          "H01",
+          "H02",
+          "H03",
+          "H04",
+          "H05",
+          "H06",
+          "H07",
+          "H08",
+          "H09",
+          "H10"
+        ],
+        "incomplete": 0,
+        "mean": 1.0,
+        "measured": 10,
+        "measured_ids": [
+          "H01",
+          "H02",
+          "H03",
+          "H04",
+          "H05",
+          "H06",
+          "H07",
+          "H08",
+          "H09",
+          "H10"
+        ]
+      },
+      "pass_rate/negative_abstain": {
+        "eligible": 2,
+        "eligible_ids": [
+          "N01",
+          "N02"
+        ],
+        "incomplete": 0,
+        "mean": 1.0,
+        "measured": 2,
+        "measured_ids": [
+          "N01",
+          "N02"
+        ]
+      },
+      "recall_at_5": {
+        "eligible": 10,
+        "eligible_ids": [
+          "A01",
+          "E01",
+          "E02",
+          "E03",
+          "H01",
+          "H02",
+          "H03",
+          "H04",
+          "H05",
+          "H06"
+        ],
+        "incomplete": 0,
+        "mean": 0.95,
+        "measured": 10,
+        "measured_ids": [
+          "A01",
+          "E01",
+          "E02",
+          "E03",
+          "H01",
+          "H02",
+          "H03",
+          "H04",
+          "H05",
+          "H06"
+        ]
+      },
+      "served_recall_at_3": {
+        "eligible": 10,
+        "eligible_ids": [
+          "A01",
+          "E01",
+          "E02",
+          "E03",
+          "H01",
+          "H02",
+          "H03",
+          "H04",
+          "H05",
+          "H06"
+        ],
+        "incomplete": 0,
+        "mean": 0.8,
+        "measured": 10,
+        "measured_ids": [
+          "A01",
+          "E01",
+          "E02",
+          "E03",
+          "H01",
+          "H02",
+          "H03",
+          "H04",
+          "H05",
+          "H06"
+        ]
+      },
+      "tool_accuracy": {
+        "eligible": 7,
+        "eligible_ids": [
+          "A02",
+          "E04",
+          "H07",
+          "H08",
+          "H09",
+          "H10",
+          "N02"
+        ],
+        "incomplete": 0,
+        "mean": 1.0,
+        "measured": 7,
+        "measured_ids": [
+          "A02",
+          "E04",
+          "H07",
+          "H08",
+          "H09",
+          "H10",
+          "N02"
+        ]
+      }
+    }
+  }
+}
