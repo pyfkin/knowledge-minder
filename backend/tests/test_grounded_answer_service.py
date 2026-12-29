@@ -225,10 +225,11 @@ def test_correlated_retry_and_shared_attempts(
         "document_id": str(SECOND),
         "text": flow.texts[SECOND],
     }
-    assert retry["messages"][1:] == final["messages"][1:]
-    assert (
-        retry["messages"][0]["content"]
-        == system["content"] + "\n" + FEEDBACK["invalid_citations"]
+    assert retry["messages"][0] == system
+    assert retry["messages"][2:] == final["messages"][2:]
+    assert json.loads(retry["messages"][1]["content"]) == (
+        json.loads(user["content"])
+        | {"validation_feedback": FEEDBACK["invalid_citations"]}
     )
     for private in (QUESTION, CALL_ID, ARGS, *flow.texts.values(), flow.titles[SECOND]):
         assert private not in caplog.text
@@ -255,7 +256,12 @@ def test_error_continuation(flow: Workflow, name: str, args: str, code: str) -> 
     )
     assert flow.lookups == [(SECOND,)]
     _, final, retry = flow.requests
-    assert final["messages"][1:] == retry["messages"][1:]
+    assert final["messages"][0] == retry["messages"][0]
+    assert final["messages"][2:] == retry["messages"][2:]
+    assert json.loads(retry["messages"][1]["content"]) == (
+        json.loads(final["messages"][1]["content"])
+        | {"validation_feedback": FEEDBACK["invalid_citations"]}
+    )
     _, _, assistant, tool = final["messages"]
     assert assistant == {"role": "assistant", **proposal}
     assert tool["tool_call_id"] == CALL_ID and json.loads(tool["content"]) == {
@@ -286,7 +292,10 @@ def test_largest_retry_exact_fit_with_escaping(flow: Workflow) -> None:
             json.loads(request["messages"][1]["content"])["excerpts"][0]["text"]
             == "界" * 341
         )
-    assert retry["messages"][0]["content"].endswith(max(FEEDBACK.values(), key=len))
+    assert retry["messages"][0] == final["messages"][0]
+    assert json.loads(retry["messages"][1]["content"])["validation_feedback"] == max(
+        FEEDBACK.values(), key=len
+    )
     selected = json.loads(retry["messages"][-1]["content"])["text"]
     assert (
         flow.texts[SECOND].startswith(selected)

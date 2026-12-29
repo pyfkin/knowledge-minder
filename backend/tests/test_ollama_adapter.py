@@ -298,11 +298,12 @@ def test_validation_retry_uses_fixed_feedback(
     )
     assert result.status == "answered"
     initial, retried = (json.loads(request.content) for request in workflow.requests)
-    assert (
-        retried["messages"][0]["content"]
-        == initial["messages"][0]["content"] + "\n" + FEEDBACK[reason]
+    assert retried["messages"][0] == initial["messages"][0]
+    assert json.loads(retried["messages"][1]["content"]) == (
+        json.loads(initial["messages"][1]["content"])
+        | {"validation_feedback": FEEDBACK[reason]}
     )
-    retried["messages"][0] = initial["messages"][0]
+    retried["messages"][1] = initial["messages"][1]
     assert retried == initial
     assert b"REJECTED_MARKER" not in workflow.requests[-1].content
     assert workflow.execution.attempts == 2

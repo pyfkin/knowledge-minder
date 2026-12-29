@@ -9,6 +9,8 @@ from app.adapters.ollama import (
 )
 from app.adapters.request_execution import RequestExecutionController, RequestPolicy
 from app.core.config import load_llm_settings
+from app.core.guardrails import blocks_instruction, untrusted_text
+from app.core.telemetry import span
 from app.database.documents import select_document_excerpt, select_source_offers
 from app.domain.documents import require_nonblank, require_valid_text
 from app.domain.grounded_answers import (
@@ -83,7 +85,7 @@ def _fit(
     source: DocumentExcerpt, limit: int, fits: Callable[[DocumentExcerpt], bool]
 ) -> DocumentExcerpt:
     _validate_text(source.text)
-    text = _prefix(source.text, limit)
+    text = _prefix(untrusted_text(source.text), limit)
     _validate_text(text)
     # Each complete code point adds bytes, including any nested JSON escaping.
     low, high = 0, len(text)
@@ -163,10 +165,13 @@ async def _prepare(
         raise AnswerInputInvalid("invalid_sources")
     if len(additional) > 5 or len(question.encode()) > policy.max_question_bytes:
         raise AnswerInputTooLarge("input_limits_exceeded")
+    if blocks_instruction(question):
+        raise AnswerInputInvalid("direct_instruction")
     if any(not isinstance(item, UUID) for item in (primary_id, *additional)):
         raise AnswerInputInvalid("invalid_document_id")
     ids = tuple(dict.fromkeys(item for item in additional if item != primary_id))
-    primary = await select_document_excerpt(primary_id, policy.max_excerpt_bytes)
+    with span("source.read"):
+        primary = await select_document_excerpt(primary_id, policy.max_excerpt_bytes)
     execution.remaining()
     if primary is None:
         raise PrimarySourceNotFound("primary_not_found")
@@ -176,7 +181,9 @@ async def _prepare(
     execution.remaining()
     titles = {row.document_id: row.title for row in rows}
     offers = tuple(
-        SourceOffer(item, _prefix(titles[item], 128)) for item in ids if item in titles
+        SourceOffer(item, _prefix(untrusted_text(titles[item]), 128))
+        for item in ids
+        if item in titles
     )
 
     def fits(item: DocumentExcerpt) -> bool:
@@ -198,7 +205,12 @@ async def _prepare(
 
     async def read(document_id: UUID, limit: int) -> DocumentExcerpt | None:
         await report(Progress.TOOL_STARTED)
-        return await select_document_excerpt(document_id, limit)
+        with span("tool.call") as tool:
+            tool.tool_name = "get_source_excerpt"
+            excerpt = await select_document_excerpt(document_id, limit)
+            if excerpt is None:
+                tool.status = "failed"
+            return excerpt
 
     result = await execute_tool(proposal, offers, read)
     execution.remaining()

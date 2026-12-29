@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from app.adapters.ollama import read_bounded_body
 from app.adapters.ollama_agent import CloseResponse, ResponseTrace, RunIO, StartClose
 from app.core.config import McpClientSettings
+from app.core.telemetry import span
 from app.domain.agent import (
     MAX_OBSERVATION_BYTES,
     JsonObject,
@@ -138,6 +139,7 @@ class _WireTransport(httpx2.AsyncBaseTransport):
         self.specs: tuple[ToolSpec, ...] | None = None
         self.result: ToolResult | None = None
         self.arguments: tuple[str, JsonObject] | None = None
+        self.correlation: tuple[str, str] | None = None
         self.notification_failed = False
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
@@ -157,6 +159,10 @@ class _WireTransport(httpx2.AsyncBaseTransport):
                     JsonObject.from_mapping(arguments),
                 ):
                     raise ValueError
+                if self.correlation is not None:
+                    trace_id, parent_span_id = self.correlation
+                    request.headers["X-Trace-Id"] = trace_id
+                    request.headers["X-Parent-Span-Id"] = parent_span_id
             return await self.run_io(lambda: self._exchange(request, outgoing))
         except (
             TypeError,
@@ -266,20 +272,34 @@ class McpToolExecutor:
             or not self.validate_arguments(spec, arguments)
         ):
             raise ToolFailure("mcp_dispatch_refused")
-        self._wire.result = None
-        self._wire.arguments = (tool_name, arguments)
-        try:
-            await self._session.call_tool(
-                tool_name, json.loads(arguments.text), read_timeout_seconds=CALL_SECONDS
-            )
-        except MCPError, ValidationError, TimeoutError:
-            raise ToolFailure("mcp_call_failed") from None
-        finally:
-            self._wire.arguments = None
-        result = self._wire.result
-        if result is None:
-            raise ToolFailure("invalid_mcp_result")
-        return result
+        with span("tool.call") as trace:
+            trace.tool_name = tool_name
+            self._wire.result = None
+            self._wire.arguments = (tool_name, arguments)
+            if trace.telemetry is not None:
+                # The SDK request writer can run in a different task. Bind the
+                # IDs to the same in-flight call as the validated arguments.
+                self._wire.correlation = (trace.trace_id, trace.span_id)
+            try:
+                await self._session.call_tool(
+                    tool_name,
+                    json.loads(arguments.text),
+                    read_timeout_seconds=CALL_SECONDS,
+                )
+            except TimeoutError:
+                trace.status = "timeout"
+                raise ToolFailure("mcp_call_failed") from None
+            except MCPError, ValidationError:
+                raise ToolFailure("mcp_call_failed") from None
+            finally:
+                self._wire.arguments = None
+                self._wire.correlation = None
+            result = self._wire.result
+            if result is None:
+                raise ToolFailure("invalid_mcp_result")
+            if result.error is not None:
+                trace.status = "failed"
+            return result
 
 
 @asynccontextmanager

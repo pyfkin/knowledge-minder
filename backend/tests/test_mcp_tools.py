@@ -138,6 +138,7 @@ def call(deps, name, args):
         (SEARCH, {"query": "x", "limit": 4}),
         (SEARCH, {"query": "é" * 48 + "x"}),
         (SEARCH, {"query": " \t"}),
+        (SEARCH, {"query": "synthetic@example.test"}),
         (SEARCH, {"query": "a\0"}),
         (SEARCH, {"query": "x", "service": "atlas"}),
         (RUNBOOK, {"incident_id": "../runbook"}),

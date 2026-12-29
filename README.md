@@ -289,6 +289,32 @@ The embedding owner resolves `EMBEDDING_BASE_URL` lazily (environment before roo
 
 Keep `qwen3-embedding:0.6b-q8_0` at the [approved digest](context/specs/09-retrieval-contracts-and-postgresql-foundation.md#embedding-identity-and-input) and Q8_0. Each batch checks the local tag before sending inputs. Stop indexing and serving during model changes since POST cannot attest the digest. Provide enough runtime context for complete inputs (4,096 tokens recommended). Truncation is disabled. Maximum batches, production resource use and end-to-end performance remain unverified. Verify runtime compatibility before updates. Changes to model identity, formatting, chunking or normalization require a new profile and reindex. Changing dimensions also requires a forward migration.
 
+### Answer and incident-triage telemetry
+
+The HTTP backend assigns an `X-Trace-Id` to application-handled responses,
+including answer SSE streams. Answer and incident-triage workflows emit bounded JSONL spans to
+stderr. A slow or unavailable sink can lose records while requests continue.
+The CLI result remains on stdout. The authenticated loopback MCP tool path
+carries trace and parent span IDs for correlation. These IDs grant no access.
+
+| Environment setting | Default | Purpose |
+|---|---|---|
+| `TRACE_TENANT_ID` | `local` | Operator-assigned scope label for the controlled deployment. Use the same label for HTTP, CLI, and MCP. |
+| `TRACE_CONTENT_ENABLED` | `false` | Allow a bounded, redacted preview of the model-bound question or goal. Enable only for controlled runs. |
+| `TRACE_LOCAL_NO_BILLING` | `false` | Assert that the configured local routes incur no external API charges. Set only when the deployment establishes that property. |
+
+Use the deployment with authorized local callers. The label provides neither
+HTTP authentication nor document access control. Trace usage reflects reported
+physical generation attempts, with unavailable measurements left explicit.
+Measure workflow P95 from a stated sample of completed traces and report
+observed record loss. SSE progress does not measure model time to first token.
+An external API cost of zero excludes machine and operating costs.
+
+Recognized sensitive text is filtered from model-bound copies. For an
+interactive hybrid search, both channels receive the same query after
+sensitive spans are removed. A search that relies on a removed literal can
+return less evidence. Stored documents and the index are unchanged.
+
 ### Grounded RAG answers over SSE
 
 `POST /api/v2/answers` accepts JSON with `question`, `service_name`, and one

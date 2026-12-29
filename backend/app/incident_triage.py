@@ -12,7 +12,9 @@ from anyio import BrokenResourceError, CancelScope, ClosedResourceError
 from app.adapters.ollama import make_llm_http_client
 from app.adapters.ollama_agent import OllamaAgent
 from app.application.agent_runner import AgentRunner
-from app.core.config import load_incident_triage_settings
+from app.core.config import load_incident_triage_settings, load_trace_settings
+from app.core.guardrails import blocks_instruction
+from app.core.telemetry import Telemetry, span
 from app.domain.agent import AgentLimits, AgentResult, ProviderFailure, StopReason
 from app.domain.documents import require_nonblank, require_valid_text
 from app.domain.grounded_answers import AnswerConfigurationInvalid
@@ -267,6 +269,8 @@ async def run_triage(
         goal = raw.decode("utf-8")
         require_valid_text(goal)
         require_nonblank(goal)
+        if blocks_instruction(goal):
+            return _failure("invalid_input")
     except ValueError:
         return _failure("invalid_input")
 
@@ -290,16 +294,36 @@ async def run_triage(
 
 
 def main() -> int:
+    telemetry = None
     try:
         try:
-            raw = sys.stdin.buffer.read(MAX_GOAL_BYTES + 1)
-        except OSError:
-            result = _failure("invalid_input")
-        else:
-            result = asyncio.run(run_triage(raw))
+            telemetry = Telemetry(load_trace_settings())
+            with span("agent.run", telemetry=telemetry, root=True) as trace:
+                try:
+                    raw = sys.stdin.buffer.read(MAX_GOAL_BYTES + 1)
+                except OSError:
+                    result = _failure("invalid_input")
+                else:
+                    result = asyncio.run(run_triage(raw))
+                reason = result["reason"]
+                if reason == StopReason.COMPLETED:
+                    trace.status = "success"
+                elif reason == StopReason.AWAITING_APPROVAL:
+                    trace.status = "awaiting_approval"
+                elif reason == StopReason.DEADLINE_EXCEEDED:
+                    trace.status = "timeout"
+                elif reason in ("invalid_input", StopReason.INVALID_PROPOSAL):
+                    trace.status = "rejected"
+                else:
+                    trace.status = "failed"
+        except AnswerConfigurationInvalid:
+            result = _failure("configuration_failed")
+        print(json.dumps(result, ensure_ascii=True, separators=(",", ":")), flush=True)
     except KeyboardInterrupt:
         return 130
-    print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
+    finally:
+        if telemetry is not None:
+            telemetry.close()
     return (
         0
         if result["reason"] in (StopReason.COMPLETED, StopReason.AWAITING_APPROVAL)

@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.types import Message, Receive, Scope, Send
 
+from app.core.telemetry import current_span
 from app.domain import grounded_answers as domain
 from app.schemas.answers import (
     AnswerError,
@@ -195,13 +196,26 @@ class AnswerStream(Response):
                 },
             )
             try:
-                body = frame("final", await self._result(progress))
+                result = await self._result(progress)
+                abstained = (
+                    isinstance(result, FinalAnswer)
+                    and result.status == "insufficient_evidence"
+                ) or (
+                    isinstance(result, RagFinalAnswer) and result.insufficient_evidence
+                )
+                outcome = "abstention" if abstained else "success"
+                body = frame("final", result)
             except DeliveryStopped:
                 raise
             except Exception as exc:  # noqa: BLE001 - Only public codes may cross this boundary.
                 if self.closed:
                     return
                 code = ERRORS.get(type(exc), "internal_error")
+                outcome = {
+                    "deadline_exceeded": "timeout",
+                    "invalid_input": "rejected",
+                    "tool_policy_violation": "rejected",
+                }.get(code, "failed")
                 if code == "internal_error":
                     logger.error("answer_workflow_failed")
                 body = frame("error", AnswerError(code=code))
@@ -218,6 +232,9 @@ class AnswerStream(Response):
                 {"type": "http.response.body", "body": body, "more_body": False},
                 terminal=True,
             )
+            root = current_span()
+            if root is not None:
+                root.status = outcome
         except DeliveryStopped:
             return
 

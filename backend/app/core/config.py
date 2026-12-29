@@ -21,6 +21,24 @@ from app.domain.retrieval import SERVICE_NAME_PATTERN
 DEFAULT_POSTGRES_PORT = 5432
 
 
+class TraceSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TRACE_", hide_input_in_errors=True, frozen=True
+    )
+
+    tenant_id: str = Field(default="local", pattern=r"^[A-Za-z0-9._-]{1,64}$")
+    content_enabled: bool = False
+    local_no_billing: bool = False
+
+
+def load_trace_settings() -> TraceSettings:
+    getLogger("pydantic_settings").setLevel(WARNING)
+    try:
+        return TraceSettings()
+    except ValidationError, SettingsError, OSError, UnicodeError:
+        raise AnswerConfigurationInvalid("invalid_trace_settings") from None
+
+
 class DatabaseSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="POSTGRES_",

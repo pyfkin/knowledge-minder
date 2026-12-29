@@ -25,6 +25,27 @@
 
 ## External actions
 
+### Guardrails and trace boundary
+
+- The application checks interactive input and disclosed context for defined
+  high-confidence instruction attacks. JSON fields and correlated tool roles
+  delimit untrusted context. Ambiguous instructions may reach the model as
+  evidence. The detector is heuristic. Authorization, strict tool validation,
+  HITL, and local output checks define the enforceable boundaries.
+- Redact recognized PII and secrets in outbound model text. Interactive hybrid
+  search removes the sensitive span from both retrieval channels. This can
+  reduce recall. The document API and persisted content keep their existing
+  semantics, including document validation responses.
+- Use a trusted deployment label for one controlled scope. Incoming public
+  trace headers confer no authority. The loopback MCP endpoint authenticates
+  the call before accepting trace correlation. Treat labels and correlation
+  IDs as operational metadata.
+- Trace metadata is the default. Keep content previews disabled for ordinary
+  operation. An enabled preview is bounded and scrubbed, with residual risk
+  from unrecognized sensitive text. Keep stderr access restricted. Trace loss
+  can occur under writer pressure and cannot prove that a request or send did
+  not happen.
+
 - **LLM06 Excessive Agency.** A proposal can request only one read via `get_source_excerpt`. Strict argument checks and membership in the current offers precede content access. Unknown or invalid proposals and vanished rows yield fixed errors. The continuation preserves untrusted assistant arguments for correlation. Final calls cannot execute tools. Separate reads can observe changes between offer and disclosure. This restricts the external communication capability of the Lethal Trifecta.
 - The application owns authorization and external actions. The adapter uses operator-configured HTTPS or loopback HTTP and application-selected data. It disables redirects, environment trust and transport-level retries. Operate with settings-source debugging disabled and HTTPX2 and HTTPCore2 logging at WARNING or higher. Published adapter diagnostics exclude raw provider and request data.
 - The data-only Protocol and Import Linter contracts check shape and static dependencies. Runtime isolation requires separate controls.

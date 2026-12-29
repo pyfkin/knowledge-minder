@@ -35,12 +35,12 @@ Add directories and files incrementally as implementation tasks need them. This 
 
 ## Architecture conventions
 
-- Follow [ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md) and the [threat model](docs/security/threat-model.md). Keep both Import Linter contracts active and preserve persistence independence from HTTP and service orchestration.
+- Follow [ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md) and the [threat model](docs/security/threat-model.md). Keep all configured Import Linter contracts active and preserve persistence independence from HTTP and service orchestration.
 - Use `backend/app/main.py` as the FastAPI application entry point. Keep HTTP handling in routers, request and response models in Pydantic schemas, and application logic in services.
 - Keep document text rules and the provider-independent AI port in `backend/app/domain/`, isolated from HTTP, configuration, and persistence. See the [architecture overview](docs/architecture/overview.md).
 - Keep PostgreSQL access through `asyncpg` in `backend/app/database/`, separate from HTTP handling. Place schema changes in SQL migrations under `backend/migrations/`.
 - Define backend configuration in `backend/app/core/config.py`. When adding `.env.example`, use placeholders for values that developers supply locally.
-- Keep the first implementation within the initial milestone described in the product specification. Leave detailed document schemas and HTTP contracts to the implementation tasks that introduce them.
+- Keep implementation within the approved milestone and task scope defined by the product specification and applicable task specifications. Leave detailed document schemas and HTTP contracts to the implementation tasks that introduce them.
 
 ## Hard rules
 
@@ -52,6 +52,8 @@ Add directories and files incrementally as implementation tasks need them. This 
 - Do not bypass or disable tests, linting, or type checking.
 - Do not use Defensive Masking or silent exception handlers.
 - Do not make real network or LLM calls in unit tests.
+- The project owner performs staging, commits, pushes, pull request creation, and merges.
+- The agent may inspect Git state and prepare commit messages and pull request descriptions.
 
 ## Dependency Approval Gate
 
