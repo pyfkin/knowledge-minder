@@ -168,7 +168,11 @@ class Batch:
             self.delays.append(delay)
 
         self.control = RequestExecutionController(
-            RequestPolicy(), max_attempts=4, outstanding=outstanding, sleep=sleep
+            RequestPolicy(),
+            max_attempts=4,
+            outstanding=outstanding,
+            sleep=sleep,
+            jitter=lambda: 1.0,
         )
 
         def handle(request):
@@ -429,7 +433,11 @@ def test_shared_reservations():
             delays.append(delay)
 
         control = RequestExecutionController(
-            RequestPolicy(), max_attempts=5, outstanding=3, sleep=record
+            RequestPolicy(),
+            max_attempts=5,
+            outstanding=3,
+            sleep=record,
+            jitter=lambda: 1.0,
         )
 
         async def operation():
@@ -503,6 +511,7 @@ def test_invalid_embedding_config_does_not_affect_health_or_openapi(monkeypatch)
         assert not any("embed" in path for path in schema["paths"])
 
 
+@pytest.mark.usefixtures("synthetic_provider")
 def test_two_clients_share_five_sends():
     from app.adapters.ollama import OllamaGroundedAnswerGenerator, make_llm_http_client
     from app.core.config import LLMSettings
@@ -516,7 +525,11 @@ def test_two_clients_share_five_sends():
             delays.append(delay)
 
         control = RequestExecutionController(
-            RequestPolicy(), max_attempts=5, outstanding=3, sleep=record
+            RequestPolicy(),
+            max_attempts=5,
+            outstanding=3,
+            sleep=record,
+            jitter=lambda: 1.0,
         )
         responses = iter(
             [

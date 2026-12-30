@@ -4,21 +4,33 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.adapters.admission import production_session
 from app.core.config import load_trace_settings
 from app.core.telemetry import Telemetry, new_trace_id, span
+from app.domain.grounded_answers import AnswerConfigurationInvalid
 from app.routers.answers import router as answers_router
 from app.routers.documents import router as documents_router
 from app.routers.health import router as health_router
+from app.services.rag_cache import ExactRagCache
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    telemetry = Telemetry(load_trace_settings())
+    settings = load_trace_settings()
+    try:
+        app.state.provider_session = production_session(settings)
+    except AnswerConfigurationInvalid:
+        # Answer composition will report the budget configuration error.
+        app.state.provider_session = None
+    app.state.rag_cache = ExactRagCache(settings.tenant_id)
+    telemetry = Telemetry(settings)
     app.state.telemetry = telemetry
     try:
         yield
     finally:
         app.state.telemetry = None
+        app.state.rag_cache = None
+        app.state.provider_session = None
         await telemetry.aclose()
 
 

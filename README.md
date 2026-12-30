@@ -315,6 +315,45 @@ interactive hybrid search, both channels receive the same query after
 sensitive spans are removed. A search that relies on a removed literal can
 return less evidence. Stored documents and the index are unchanged.
 
+### Provider resilience and admission
+
+The answer and incident-triage workflows share a monotonic work deadline
+across their respective provider calls. Chat attempts have their own active
+timeout and a shared, bounded transient retry allowance with jitter. A
+timed-out attempt can be retried after its local exchange has closed safely.
+An uncertain usage field keeps its reservation, since local cleanup cannot
+confirm when inference stopped. The Agent never replays an MCP execution
+after a timeout or lost response.
+
+| Environment setting | Default | Purpose |
+|---|---|---|
+| `LLM_ATTEMPT_TIMEOUT_SECONDS` | `75` | Whole-exchange chat timeout under the remaining workflow deadline. |
+| `LLM_FALLBACK_ENABLED` | `false` | Opt into the same-origin secondary model for the supported V2 and Agent model pairs. V1 keeps its existing safe terminal behavior. |
+| `LLM_MODEL_REVISION` | unset | Operator-controlled identity for the configured model. V2 cache eligibility requires it. Change it when replacing a model behind the same tag. |
+| `BUDGET_MAX_INPUT_TOKENS` | `0` | Cumulative per-workflow input budget. Admission uses an estimate and settlement uses attributable provider usage. |
+| `BUDGET_ROLLING_INPUT_TOKENS`, `BUDGET_ROLLING_OUTPUT_TOKENS` | `0` | Chat token limits across the owning session's rolling window. |
+| `BUDGET_MAX_REQUEST_COST_NANOUSD`, `BUDGET_ROLLING_COST_NANOUSD` | `0` | External API cost ceilings in billionths of a US dollar. |
+
+The provisional rolling window is 60 minutes. V1 and V2 share a session
+within one HTTP process. Each CLI invocation owns its own session. Restarts
+and additional processes start independent allowances. The currently
+supported cost policy admits only explicitly unbilled local routes. Set
+`TRACE_LOCAL_NO_BILLING` only when that property holds, including at the MCP
+server's embedding boundary. The USD limit excludes local operating costs.
+
+Configure positive input and rolling token allowances to admit chat. Before
+each send, Knowledge Minder reserves `ceil(outgoing JSON UTF-8 bytes / 3) + 128`
+input tokens. The estimate includes messages, history, tools and response
+schema, with a fixed margin for provider formatting. A valid provider count
+replaces the estimate in either direction. A missing or uncertain count keeps
+the reservation. A single send can exceed its estimated input reservation,
+leaving too little budget for another send. The estimate gives no
+context-window or truncation guarantee. Generation spans expose numeric
+estimated input, reported input and their difference for calibration. Offline
+verification uses mock provider responses and explicit billing policy. The
+supported model pairs, provisional limits and acceptance boundaries are defined in the
+[KM-031 specification](context/specs/24-resilience-budgets-and-cache.md).
+
 ### Grounded RAG answers over SSE
 
 `POST /api/v2/answers` accepts JSON with `question`, `service_name`, and one
@@ -334,6 +373,13 @@ Chunk IDs refer to the retrieval snapshot and may change on index replacement.
 EOF without a complete `final` or `error` event is incomplete. See the
 [v2 contract](context/specs/12-grounded-rag-answers-and-sse.md) for request
 bounds, event framing, and failure semantics.
+
+An eligible exact cache hit runs current authorization and retrieval and
+goes from `retrieving` to `final` without `generating`. The process-local
+cache retains validated results for up to 60 seconds. Hits are scoped to
+the current authorization, question, ordered evidence and generation
+identity. Sensitive or redacted, repaired, and fallback outputs are excluded.
+SSE responses retain `Cache-Control: no-store`.
 
 ### Index existing documents
 

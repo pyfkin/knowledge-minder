@@ -13,6 +13,8 @@ from app.core.config import TraceSettings
 from app.core.telemetry import Telemetry, span
 from app.domain.agent import ProviderFailure
 
+pytestmark = pytest.mark.usefixtures("synthetic_provider")
+
 
 def test_physical_attempts_include_transport_retry_and_repair_once() -> None:
     lines: list[str] = []
@@ -55,6 +57,13 @@ def test_physical_attempts_include_transport_retry_and_repair_once() -> None:
     assert [row["attempt"] for row in children] == [1, 2, 3]
     assert [row["phase"] for row in children] == ["final", "final", "repair"]
     assert [row["input_tokens"] for row in children] == [None, 10, 12]
+    assert [row["estimated_input_tokens"] for row in children] == [128, 128, 128]
+    assert [row["reported_input_tokens"] for row in children] == [None, 10, 12]
+    assert [row["input_estimation_delta_tokens"] for row in children] == [
+        None,
+        -118,
+        -116,
+    ]
     assert [row["output_tokens"] for row in children] == [None, 2, 3]
     assert [row["cached_tokens"] for row in children] == [None, None, 4]
     assert root["attempts"] == 3
@@ -80,6 +89,7 @@ def test_physical_attempts_include_transport_retry_and_repair_once() -> None:
             {"prompt_tokens": 25, "prompt_tokens_details": {"cached_tokens": 26}},
             (25, None, None),
         ),
+        ({"prompt_tokens": 129}, (129, None, None)),
         (
             {
                 "completion_tokens": 7,
@@ -119,6 +129,11 @@ def test_partial_token_fields_are_measured_without_changing_hw8_usage(
     assert tuple(attempt[field] for field in fields) == expected
     assert tuple(root[field] for field in fields) == expected
     input_tokens, output_tokens, cached_tokens = expected
+    assert attempt["estimated_input_tokens"] == 128
+    assert attempt["reported_input_tokens"] == input_tokens
+    assert attempt["input_estimation_delta_tokens"] == (
+        None if input_tokens is None else input_tokens - 128
+    )
     assert (
         root["input_token_reported_attempts"],
         root["output_token_reported_attempts"],

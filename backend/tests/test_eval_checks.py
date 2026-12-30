@@ -57,6 +57,8 @@ from eval_checks import (
 )
 from eval_dataset import AGENT_SCOPES, load_dataset
 
+pytestmark = pytest.mark.usefixtures("synthetic_provider")
+
 settings = triage.settings
 
 

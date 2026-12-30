@@ -189,6 +189,10 @@ class ProviderFailure(Exception):
         self.usage = usage
 
 
+class ProviderAdmissionRejected(ProviderFailure):
+    """The workflow budget prevented a provider attempt."""
+
+
 class ToolFailure(Exception):
     """Expected failure to discover, validate or execute a tool."""
 

@@ -20,8 +20,29 @@
 ## Answer delivery
 
 - Restrict the endpoint to controlled local callers authorized for every supplied ID. It lacks per-user access checks. UUID syntax and offer membership cannot establish ownership.
-- The 8192-byte raw cap precedes parsing. Fixed validation responses, progress values, public error codes and safe diagnostics limit reflection. Stage timing and missing-source errors can reveal existence. A validated final answer can still disclose source text or contain misleading instructions. Treat generated content as untrusted and keep streams out of logs and caches.
+- The 8192-byte raw cap precedes parsing. Fixed validation responses, progress values, public error codes and safe diagnostics limit reflection. Stage timing and missing-source errors can reveal existence. A validated final answer can still disclose source text or contain misleading instructions. Treat generated content as untrusted and keep SSE streams out of logs and intermediaries' caches.
 - Direct delivery bounds each send to five seconds and charges progress against the shared deadline. Disconnect detection cancels local work. A successful send cannot prove client receipt, and cancellation cannot confirm termination of GPU inference. Proxies may buffer or close idle streams despite buffering hints. Incomplete streams have no replay guarantee. Automatic retries can duplicate work.
+
+### Admission and internal response reuse
+
+- Reserve input tokens, output tokens and cost before chat dispatch. The
+  rolling ledger is atomic within one HTTP process or one CLI invocation.
+  Separate processes and restarts have independent allowances. Input
+  admission uses a serialized-request estimate. Attributable actual input
+  usage can exceed the reservation and is charged in full, reducing remaining
+  allowance. Output and external API cost admission remain prospective.
+  Local provider activity requires explicit no-billing configuration and a
+  verified local route, including the MCP server's interactive embedding path.
+- Chat recovery can duplicate upstream inference when usage is unknown.
+  Confirm local exchange cleanup before recovery and retain the uncertain
+  reservation. The Agent never retries an MCP operation after an uncertain
+  result.
+- V2's bounded internal cache retains validated, eligible answer fields
+  under the current tenant, authorized document scope and disclosed evidence
+  identity. Recheck authorization, retrieval, citations and output controls
+  on a hit. Recognized sensitive or redacted fields bypass caching. The
+  detector can miss sensitive content. Cache entries remain private process
+  state, and HTTP SSE responses remain `no-store`.
 
 ## External actions
 

@@ -6,9 +6,11 @@ import httpx2
 import pytest
 from test_incident_triage import completion
 
+from app.adapters.admission import production_session
 from app.adapters.ollama import make_llm_http_client
-from app.adapters.ollama_agent import OllamaAgent
-from app.core.config import LLMSettings
+from app.adapters.ollama_agent import OllamaAgent, _usage
+from app.adapters.request_execution import RequestExecutionController, RequestPolicy
+from app.core.config import LLMSettings, TraceSettings
 from app.domain.agent import (
     CompletedTurn,
     FinalAnswer,
@@ -18,6 +20,8 @@ from app.domain.agent import (
     ToolResult,
 )
 from app.incident_triage import _Resources
+
+pytestmark = pytest.mark.usefixtures("synthetic_provider")
 
 
 def decide(response, *, goal="goal", remaining=8192, turn=None, followup=None):
@@ -33,6 +37,13 @@ def decide(response, *, goal="goal", remaining=8192, turn=None, followup=None):
         stack = AsyncExitStack()
         client = make_llm_http_client(settings, transport=httpx2.MockTransport(reply))
         stack.push_async_callback(resources.close_transport, client.aclose)
+        execution = RequestExecutionController(
+            RequestPolicy(),
+            max_attempts=6,
+            session=production_session(TraceSettings()),
+            combined_limit=8192,
+        )
+        execution.attach_deadline(asyncio.get_running_loop().time() + 180)
         try:
             adapter = OllamaAgent(
                 settings,
@@ -41,6 +52,8 @@ def decide(response, *, goal="goal", remaining=8192, turn=None, followup=None):
                 resources.run_io,
                 resources.start_close,
                 resources.trace_response_close,
+                execution=execution,
+                finish_exchange=resources.finish_exchange,
             )
             try:
                 result = await adapter.decide(goal, (), (), remaining)
@@ -220,10 +233,11 @@ def test_exact_reported_total_above_one_count_range():
         "completion_tokens": maximum,
         "total_tokens": 2 * maximum,
     }
-    result, _ = decide(httpx2.Response(200, json=body))
-    assert result.usage.prompt == maximum
-    assert result.usage.completion == maximum
-    assert result.usage.total == 2 * maximum
+    usage = _usage(body)
+    assert usage.prompt == maximum
+    assert usage.completion == maximum
+    assert usage.total == 2 * maximum
     body["usage"]["total_tokens"] -= 1
-    rejected, _ = decide(httpx2.Response(200, json=body))
-    assert isinstance(rejected, ProviderFailure) and rejected.usage is None
+    with pytest.raises(ProviderFailure) as rejected:
+        _usage(body)
+    assert rejected.value.usage is None

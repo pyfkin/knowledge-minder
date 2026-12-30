@@ -4,6 +4,7 @@ from collections.abc import Callable
 import httpx2
 import uvicorn
 
+from app.adapters.admission import production_session
 from app.adapters.embeddings import OllamaEmbeddingAdapter, make_embedding_http_client
 from app.adapters.request_execution import RequestExecutionController, RequestPolicy
 from app.core.config import (
@@ -11,7 +12,7 @@ from app.core.config import (
     load_mcp_configuration,
     load_trace_settings,
 )
-from app.core.telemetry import Telemetry
+from app.core.telemetry import Telemetry, is_local_endpoint
 from app.database.retrieval import CandidateReader, RunbookReader
 from app.domain.grounded_answers import AnswerConfigurationInvalid
 from app.domain.retrieval import RetrievedChunk, SearchQuery
@@ -34,6 +35,9 @@ class _IncidentRetriever:
 
         async def run() -> tuple[RetrievedChunk, ...]:
             settings = load_embedding_settings()
+            production_session(load_trace_settings()).require_local(
+                is_local_endpoint(settings.base_url)
+            )
             async with _owned_client(
                 make_embedding_http_client(settings)
                 if self._transport is None

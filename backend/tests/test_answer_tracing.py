@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main
+from app.adapters.admission import ProviderSession
 from app.core.config import TraceSettings
 from app.core.telemetry import Telemetry
 from app.domain.grounded_answers import AnswerDeadlineExceeded
@@ -89,6 +90,9 @@ def test_disconnect_closes_work_before_emitting_trace(
     lines: list[str] = []
     writer = Telemetry(TraceSettings(), sink=lines.append)
     monkeypatch.setattr(main.app.state, "telemetry", writer, raising=False)
+    monkeypatch.setattr(
+        main.app.state, "provider_session", ProviderSession(), raising=False
+    )
 
     async def scenario() -> None:
         entered = asyncio.Event()

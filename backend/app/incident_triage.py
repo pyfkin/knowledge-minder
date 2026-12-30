@@ -3,21 +3,26 @@ import json
 import logging
 import sys
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, nullcontext
 from dataclasses import asdict
 
 import httpx2
 from anyio import BrokenResourceError, CancelScope, ClosedResourceError
 
+from app.adapters.admission import ProviderSession, production_session
 from app.adapters.ollama import make_llm_http_client
-from app.adapters.ollama_agent import OllamaAgent
+from app.adapters.ollama_agent import ExchangeAttemptTimeout, OllamaAgent
+from app.adapters.request_execution import (
+    RequestExecutionController,
+    RequestPolicy,
+)
 from app.application.agent_runner import AgentRunner
 from app.core.config import load_incident_triage_settings, load_trace_settings
 from app.core.guardrails import blocks_instruction
-from app.core.telemetry import Telemetry, span
+from app.core.telemetry import Telemetry, current_span, span
 from app.domain.agent import AgentLimits, AgentResult, ProviderFailure, StopReason
 from app.domain.documents import require_nonblank, require_valid_text
-from app.domain.grounded_answers import AnswerConfigurationInvalid
+from app.domain.grounded_answers import AnswerConfigurationInvalid, GroundedAnswerError
 from app.mcp_server.client import open_mcp_executor
 
 MAX_GOAL_BYTES = 384
@@ -43,7 +48,12 @@ class _Resources:
         ) and isinstance(info.get("exception"), OSError):
             self.failed = True
 
-    async def run_io[T](self, operation: Callable[[], Awaitable[T]]) -> T:
+    async def run_io[T](
+        self,
+        operation: Callable[[], Awaitable[T]],
+        *,
+        timer: asyncio.Timeout | None = None,
+    ) -> T:
         scope = CancelScope()
 
         async def work() -> T:
@@ -58,11 +68,27 @@ class _Resources:
         task = asyncio.create_task(work())
         self._active_io[task] = scope
         try:
-            result = await asyncio.shield(task)
+            async with timer if timer is not None else nullcontext():
+                try:
+                    result = await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    # Preserve HTTP core's shielded close. Raw task cancellation
+                    # belongs to terminal cleanup grace expiry.
+                    scope.cancel()
+                    raise
+        except TimeoutError:
+            if timer is None or not timer.expired():
+                self._active_io.pop(task)
+                raise
+            # The waiter expired. The exchange may still have received a result
+            # or failed while cancelling. Join under the workflow deadline and
+            # propagate that actual outcome through the adapter's classification.
+            await asyncio.wait((task,))
+            self._active_io.pop(task)
+            if task.cancelled():
+                raise ExchangeAttemptTimeout from None
+            return task.result()
         except asyncio.CancelledError:
-            # HTTP core shields implicit close against scope cancellation.
-            # A raw task cancellation is reserved for cleanup grace expiry.
-            scope.cancel()
             raise
         except Exception:
             self._active_io.pop(task)
@@ -93,6 +119,14 @@ class _Resources:
             await operation()
         except httpx2.HTTPError, OSError, BrokenResourceError, ClosedResourceError:
             self.failed = True
+
+    async def finish_exchange(self) -> bool:
+        # run_io has resolved the exchange. Its response close can still be active.
+        closes = tuple(self._closes)
+        for task in closes:
+            await asyncio.shield(task)
+            self._closes.remove(task)
+        return not self.failed
 
     async def close_transport(self, operation: Callable[[], Awaitable[None]]) -> None:
         try:
@@ -162,6 +196,7 @@ class _Resources:
                         OSError,
                         BrokenResourceError,
                         ClosedResourceError,
+                        GroundedAnswerError,
                         ProviderFailure,
                     ),
                 ):
@@ -199,9 +234,12 @@ async def _run(
     provider_transport: httpx2.AsyncBaseTransport | None,
     mcp_transport: httpx2.AsyncBaseTransport | None,
     observe: Callable[[AgentResult, float, float], None] | None = None,
+    session: ProviderSession | None = None,
 ) -> dict[str, object]:
     try:
         llm_settings, mcp_settings = load_incident_triage_settings()
+        if session is None:
+            session = production_session(load_trace_settings())
     except AnswerConfigurationInvalid:
         return _failure("configuration_failed")
 
@@ -222,6 +260,13 @@ async def _run(
             )
         except AnswerConfigurationInvalid, httpx2.HTTPError, OSError:
             return _failure("initialization_failed")
+        execution = RequestExecutionController(
+            RequestPolicy(),
+            max_attempts=limits.max_steps,
+            session=session,
+            output_limit=3072,
+            combined_limit=limits.max_total_tokens,
+        )
         runner = AgentRunner(
             OllamaAgent(
                 llm_settings,
@@ -230,13 +275,22 @@ async def _run(
                 resources.run_io,
                 resources.start_close,
                 resources.trace_response_close,
+                execution=execution,
+                finish_exchange=resources.finish_exchange,
             ),
             tools,
+            on_start=execution.attach_deadline,
+            has_inference_capacity=execution.has_capacity,
         )
         if observe is not None:
             clock = asyncio.get_running_loop().time
             start = clock()
         result = await runner.run(goal, limits)
+        if (
+            result.reason == StopReason.BUDGET_EXCEEDED
+            and (frame := current_span()) is not None
+        ):
+            frame.note_recovery("budget_denials")
         if observe is not None:
             try:
                 observe(result, start, clock())
@@ -262,6 +316,7 @@ async def run_triage(
     provider_transport: httpx2.AsyncBaseTransport | None = None,
     mcp_transport: httpx2.AsyncBaseTransport | None = None,
     observe: Callable[[AgentResult, float, float], None] | None = None,
+    session: ProviderSession | None = None,
 ) -> dict[str, object]:
     try:
         if len(raw) > MAX_GOAL_BYTES:
@@ -276,7 +331,9 @@ async def run_triage(
 
     resources = _Resources()
     owner = asyncio.create_task(
-        _run(goal, resources, limits, provider_transport, mcp_transport, observe)
+        _run(
+            goal, resources, limits, provider_transport, mcp_transport, observe, session
+        )
     )
     try:
         return await asyncio.shield(owner)

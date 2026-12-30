@@ -88,9 +88,16 @@ class LLMSettings(BaseSettings):
         pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
     )
     timeout_seconds: int = Field(default=180, ge=1, le=300, strict=True)
+    attempt_timeout_seconds: int = Field(default=75, ge=1, le=300, strict=True)
+    fallback_enabled: bool = False
+    model_revision: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+    )
     max_request_bytes: int = Field(default=3584, ge=2048, le=4096, strict=True)
 
-    @field_validator("timeout_seconds", "max_request_bytes", mode="before")
+    @field_validator(
+        "timeout_seconds", "attempt_timeout_seconds", "max_request_bytes", mode="before"
+    )
     @classmethod
     def parse_integer(cls, value: object) -> object:
         if isinstance(value, str) and value.isascii() and value.isdecimal():
@@ -159,6 +166,25 @@ def load_llm_settings() -> LLMSettings:
         return LLMSettings()
     except ValidationError, SettingsError, OSError, UnicodeError:
         raise AnswerConfigurationInvalid("invalid_llm_settings") from None
+
+
+class BudgetSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="BUDGET_", hide_input_in_errors=True, frozen=True
+    )
+
+    max_input_tokens: int = Field(default=0, ge=0, le=2**63 - 1)
+    rolling_input_tokens: int = Field(default=0, ge=0, le=2**63 - 1)
+    rolling_output_tokens: int = Field(default=0, ge=0, le=2**63 - 1)
+    max_request_cost_nanousd: int = Field(default=0, ge=0, le=2**63 - 1)
+    rolling_cost_nanousd: int = Field(default=0, ge=0, le=2**63 - 1)
+
+
+def load_budget_settings() -> BudgetSettings:
+    try:
+        return BudgetSettings()
+    except ValidationError, SettingsError, OSError, UnicodeError:
+        raise AnswerConfigurationInvalid("invalid_budget_settings") from None
 
 
 class EmbeddingSettings(BaseSettings):

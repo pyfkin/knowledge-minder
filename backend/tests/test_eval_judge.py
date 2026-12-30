@@ -23,6 +23,8 @@ from eval_judge import (
     resolve_assessment,
 )
 
+pytestmark = pytest.mark.usefixtures("synthetic_provider")
+
 settings = test_eval_checks.settings
 
 FIXTURES = (

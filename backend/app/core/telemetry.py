@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from ipaddress import ip_address
 from queue import Empty, Full, Queue
 from threading import Lock, Thread
@@ -182,6 +182,11 @@ class _Usage:
     cached_tokens: int = 0
     unpriced: bool = False
     preview: str | None = None
+    circuit_skips: int = 0
+    circuit_probe_outcomes: dict[str, int] = field(
+        default_factory=lambda: {"closed": 0, "reopened": 0, "inconclusive": 0}
+    )
+    budget_denials: int = 0
 
     def record(self) -> dict[str, object]:
         return {
@@ -229,13 +234,20 @@ class Span:
     top_k: int | None = None
     hits: int | None = None
     tool_name: str | None = None
+    tool_dispatched: bool | None = None
     model: str | None = None
     attempt: int | None = None
     phase: str | None = None
     input_tokens: int | None = None
+    estimated_input_tokens: int | None = None
+    reported_input_for_estimate: int | None = None
     output_tokens: int | None = None
     cached_tokens: int | None = None
     finish_reason: str | None = None
+    fallback_used: bool = False
+    cache_lookups: int = 0
+    cache_misses: int = 0
+    cache_hits: int = 0
     _api_cost: Literal["unavailable", "known_zero"] | None = None
 
     @property
@@ -261,12 +273,25 @@ class Span:
         self._api_cost = "unavailable"
         self._usage.unpriced = True
 
+    def note_recovery(self, name: str) -> None:
+        if name == "circuit_skips":
+            self._usage.circuit_skips += 1
+        elif name == "budget_denials":
+            self._usage.budget_denials += 1
+
+    def note_probe(self, outcome: str) -> None:
+        counts = self._usage.circuit_probe_outcomes
+        if outcome in counts:
+            counts[outcome] += 1
+
     def _generation_fields(self) -> dict[str, object]:
         input_tokens, output_tokens = (
             _count(self.input_tokens),
             _count(self.output_tokens),
         )
         cached_tokens = _count(self.cached_tokens)
+        estimate = _count(self.estimated_input_tokens)
+        reported_input = _count(self.reported_input_for_estimate)
         if (
             input_tokens is not None
             and cached_tokens is not None
@@ -292,6 +317,13 @@ class Span:
             "attempt": _count(self.attempt),
             "phase": self.phase if self.phase in _PHASES else None,
             "input_tokens": input_tokens,
+            "estimated_input_tokens": estimate,
+            "reported_input_tokens": reported_input,
+            "input_estimation_delta_tokens": (
+                reported_input - estimate
+                if reported_input is not None and estimate is not None
+                else None
+            ),
             "output_tokens": output_tokens,
             "cached_tokens": cached_tokens,
             "finish_reason": self.finish_reason
@@ -299,7 +331,7 @@ class Span:
             else None,
             "cost_usd": 0 if self._api_cost == "known_zero" else None,
             "cost_status": self._api_cost,
-            "fallback_used": False,
+            "fallback_used": self.fallback_used,
         }
 
     def _finish(self, started_ns: int, inferred: str) -> None:
@@ -323,8 +355,22 @@ class Span:
             record.update(top_k=_count(self.top_k), hits=_count(self.hits))
         elif self.name in {"tool.call", "tool.execute"}:
             record["tool_name"] = self.tool_name if self.tool_name in _TOOLS else None
+            if self.name == "tool.call":
+                record["dispatched"] = self.tool_dispatched
         elif self.name in _ROOTS:
             record.update(self._usage.record())
+            record.update(
+                circuit_skips=self._usage.circuit_skips,
+                circuit_probes=sum(self._usage.circuit_probe_outcomes.values()),
+                circuit_probe_outcomes=self._usage.circuit_probe_outcomes.copy(),
+                budget_denials=self._usage.budget_denials,
+            )
+            if self.name == "rag.answer":
+                record.update(
+                    cache_lookups=_count(self.cache_lookups),
+                    cache_misses=_count(self.cache_misses),
+                    cache_hits=_count(self.cache_hits),
+                )
             record.update(
                 total_latency_ms=latency,
                 total_cost_usd=None if self._usage.unpriced else 0,

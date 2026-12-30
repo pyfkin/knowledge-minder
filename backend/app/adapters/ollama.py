@@ -3,8 +3,9 @@ import errno
 import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from sys import exception
 from time import monotonic
 from typing import Annotated, Literal, Protocol
 from uuid import UUID
@@ -14,9 +15,22 @@ import httpcore2
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, WithJsonSchema
 
-from app.adapters.request_execution import RequestExecutionController, RequestPolicy
+from app.adapters.request_execution import (
+    ChatAttempt,
+    ProviderCapViolation,
+    RequestExecutionController,
+    RequestPolicy,
+    TransientChatFailure,
+    secondary_model,
+)
 from app.core.config import LLMSettings
-from app.core.guardrails import guard_output, redact, unsafe_arguments, untrusted_text
+from app.core.guardrails import (
+    contains_sensitive,
+    guard_output,
+    redact,
+    unsafe_arguments,
+    untrusted_text,
+)
 from app.core.telemetry import (
     Span,
     current_span,
@@ -286,6 +300,7 @@ class _HandshakeCleanup:
     ) -> None:
         self.stream: httpcore2.AsyncNetworkStream | None = None
         self._close = close
+        self.failed = False
 
     async def trace(self, event: str, info: dict[str, object]) -> None:
         if event == "connection.connect_tcp.complete":
@@ -307,6 +322,7 @@ class _HandshakeCleanup:
                     await self._close(self.stream.aclose)
             except OSError, anyio.BrokenResourceError, anyio.ClosedResourceError:
                 # Keep the original cancellation in flight, including deadline expiry.
+                self.failed = True
                 logger.warning("phase=tls_cleanup outcome=close_failed")
 
 
@@ -329,9 +345,7 @@ def _message(envelope: object) -> tuple[object, dict]:
     return finish, message
 
 
-def _validated_completion[Wire: BaseModel](
-    envelope: object, wire_model: type[Wire]
-) -> Wire:
+def _completion_content(envelope: object) -> str:
     finish, message = _message(envelope)
     calls = message.get("tool_calls")
     function = message.get("function_call")
@@ -348,6 +362,13 @@ def _validated_completion[Wire: BaseModel](
     content = message.get("content")
     if finish != "stop" or not isinstance(content, str):
         raise ProviderProtocolError("invalid_completion")
+    return content
+
+
+def _validated_completion[Wire: BaseModel](
+    envelope: object, wire_model: type[Wire]
+) -> Wire:
+    content = _completion_content(envelope)
     try:
         parsed = decode_strict_json(content)
     except ValueError, RecursionError:
@@ -423,9 +444,7 @@ class OllamaTransport:
         cap: int,
         *,
         first: bool = True,
-        generation: tuple[str, str] | None = None,
     ) -> object:
-        embedding = path != "chat/completions"
         policy = self._execution.policy
         while True:
             remaining = self._execution.remaining()
@@ -443,76 +462,59 @@ class OllamaTransport:
             cancellations = task.cancelling() if task is not None else 0
             self._execution.reserve_attempt(first=first)
             first = False
-            with (
-                span("llm.generation") if generation is not None else nullcontext()
-            ) as attempt:
-                if attempt is not None and generation is not None:
-                    attempt.model, attempt.phase = generation
-                    attempt.attempt = self._execution.attempts
-                    if body is not None:
-                        record_preview(attempt, body, structured=True)
-                activity = attempt if attempt is not None else current_span()
-                if body is not None and activity is not None:
-                    activity.mark_api_activity(local=local_billing_route(self._client))
-                try:
-                    async with self._client.stream(
-                        "GET" if body is None else "POST",
-                        path,
-                        content=body,
-                        timeout=timeout,
-                        extensions={"trace": cleanup.trace},
-                    ) as response:
-                        try:
-                            status = response.status_code
+            activity = current_span()
+            if body is not None and activity is not None:
+                activity.mark_api_activity(local=local_billing_route(self._client))
+            try:
+                async with self._client.stream(
+                    "GET" if body is None else "POST",
+                    path,
+                    content=body,
+                    timeout=timeout,
+                    extensions={"trace": cleanup.trace},
+                ) as response:
+                    try:
+                        status = response.status_code
+                        self._execution.remaining()
+                        logger.debug(
+                            "phase=http_response status=%d attempt=%d",
+                            status,
+                            self._execution.attempts,
+                        )
+                        if status == 200:
+                            result = await self._read_response(response, cap)
                             self._execution.remaining()
-                            logger.debug(
-                                "phase=http_response status=%d attempt=%d",
-                                status,
-                                self._execution.attempts,
-                            )
-                            if 200 <= status < 300:
-                                if embedding and status != 200:
-                                    raise ProviderProtocolError("unexpected_status")
-                                result = await self._read_response(response, cap)
-                                if attempt is not None:
-                                    record_generation(attempt, result)
-                                self._execution.remaining()
-                                return result
-                            if attempt is not None:
-                                attempt.status = "failed"
-                            if status not in RETRYABLE_STATUSES:
-                                raise ProviderRequestFailed(f"http_{status}")
-                            if status == 429:
-                                retry_after = response.headers.get("retry-after")
-                        except GroundedAnswerError as exc:
-                            primary = exc
-                            raise
-                except httpx2.CloseError, OSError:
-                    failure = "response_cleanup_failed"
-                except httpx2.ConnectTimeout:
-                    if attempt is not None:
-                        attempt.status = "timeout"
-                except httpx2.ConnectError as exc:
-                    if attempt is not None:
-                        attempt.status = "failed"
-                    if not _connection_refused(exc):
-                        failure = "connection_error"
-                except httpx2.ReadTimeout:
-                    if attempt is not None:
-                        attempt.status = "timeout"
-                    failure = "read_timeout"
-                except httpx2.HTTPError, httpx2.InvalidURL:
-                    failure = "transport_error"
-                # Stream cleanup may replace cancellation before HTTPX returns control.
-                # Restore only a new request so the owning timeout can classify it.
-                if task is not None and task.cancelling() > cancellations:
-                    raise asyncio.CancelledError
-                self._execution.remaining()
-                if primary is not None:
-                    logger.warning("provider_response_close_failed")
-                    raise primary from None
-                if failure is not None:
-                    raise ProviderRequestFailed(failure) from None
+                            return result
+                        if 200 <= status < 300:
+                            raise ProviderProtocolError("unexpected_status")
+                        if status not in RETRYABLE_STATUSES:
+                            raise ProviderRequestFailed(f"http_{status}")
+                        if status == 429:
+                            retry_after = response.headers.get("retry-after")
+                    except GroundedAnswerError as exc:
+                        primary = exc
+                        raise
+            except httpx2.CloseError, OSError:
+                failure = "response_cleanup_failed"
+            except httpx2.ConnectTimeout:
+                pass
+            except httpx2.ConnectError as exc:
+                if not _connection_refused(exc):
+                    failure = "connection_error"
+            except httpx2.ReadTimeout:
+                failure = "read_timeout"
+            except httpx2.HTTPError, httpx2.InvalidURL:
+                failure = "transport_error"
+            # Stream cleanup may replace cancellation before HTTPX returns control.
+            # Restore only a new request so the owning timeout can classify it.
+            if task is not None and task.cancelling() > cancellations:
+                raise asyncio.CancelledError
+            self._execution.remaining()
+            if primary is not None:
+                logger.warning("provider_response_close_failed")
+                raise primary from None
+            if failure is not None:
+                raise ProviderRequestFailed(failure) from None
             await self._execution.retry_transport(retry_after)
 
 
@@ -581,13 +583,142 @@ class _Ollama(OllamaTransport):
 
     async def _send(self, body: bytes, *, first: bool = True, phase: str) -> object:
         self._check_body(body)
-        return await self._request(
-            "chat/completions",
-            body,
-            self._execution.policy.max_response_bytes,
-            first=first,
-            generation=(self._settings.model, phase),
+        planning = phase == "planning"
+        secondary = (
+            secondary_model(
+                self._settings.model, "rag", self._settings.fallback_enabled
+            )
+            if isinstance(self, OllamaRagAnswerGenerator)
+            else None
         )
+
+        def protocol_usable(envelope: object) -> bool:
+            try:
+                if planning:
+                    OllamaGroundedSourcePlanner._proposal(envelope)
+                else:
+                    _completion_content(envelope)
+            except ProviderProtocolError, ToolPolicyViolation:
+                return False
+            except AnswerRefused, AnswerTruncated:
+                # Recognized provider outcomes do not imply a usable answer.
+                return True
+            return True
+
+        try:
+            return await self._execution.chat(
+                destination=str(self._client.base_url),
+                model=self._settings.model,
+                secondary=secondary,
+                capability="planning" if planning else "structured",
+                body=body,
+                local=local_billing_route(self._client),
+                exchange=lambda attempt: self._exchange_chat(attempt, phase),
+                protocol_usable=protocol_usable,
+                first=first,
+                max_request_bytes=self._settings.max_request_bytes,
+                attempt_timeout=self._settings.attempt_timeout_seconds,
+            )
+        except ProviderCapViolation:
+            raise ProviderProtocolError("provider_cap_violation") from None
+
+    async def _exchange_chat(self, plan: ChatAttempt, phase: str) -> object:
+        policy = self._execution.policy
+        cleanup = _HandshakeCleanup()
+        request = self._client.build_request(
+            "POST",
+            "chat/completions",
+            content=plan.body,
+            timeout=httpx2.Timeout(
+                connect=min(policy.connect_timeout, plan.timeout),
+                read=min(policy.read_timeout, plan.timeout),
+                write=min(policy.write_timeout, plan.timeout),
+                pool=min(policy.pool_timeout, plan.timeout),
+            ),
+            extensions={"trace": cleanup.trace},
+        )
+        response: httpx2.Response | None = None
+        task = asyncio.current_task()
+        cancellations = task.cancelling() if task is not None else 0
+        transient: TransientChatFailure | None = None
+        plan.start()
+        with span("llm.generation") as attempt:
+            attempt.model, attempt.phase = plan.model, phase
+            attempt.attempt = self._execution.attempts
+            attempt.fallback_used = plan.fallback_used
+            attempt.estimated_input_tokens = plan.estimated_input_tokens
+            record_preview(attempt, plan.body, structured=True)
+            attempt.mark_api_activity(local=local_billing_route(self._client))
+            timer = asyncio.timeout(plan.timeout)
+            try:
+                async with timer:
+                    response = await self._client.send(request, stream=True)
+                    status = response.status_code
+                    if status in RETRYABLE_STATUSES:
+                        transient = TransientChatFailure(
+                            response.headers.get("retry-after")
+                            if status == 429
+                            else None
+                        )
+                    elif not 200 <= status < 300:
+                        raise ProviderRequestFailed(f"http_{status}")
+                    else:
+                        data = await read_bounded_body(
+                            response, policy.max_response_bytes, owned_stream=True
+                        )
+                        try:
+                            envelope: object = decode_strict_json(data)
+                        except ValueError, RecursionError:
+                            raise ProviderProtocolError(
+                                "invalid_envelope_json"
+                            ) from None
+                        record_generation(attempt, envelope)
+                        plan.observe(envelope)
+                        return envelope
+            except TimeoutError:
+                if not timer.expired():
+                    raise ProviderRequestFailed("transport_error") from None
+                transient = TransientChatFailure(timeout=True)
+            except httpx2.ConnectTimeout, httpx2.ReadTimeout:
+                transient = TransientChatFailure(timeout=True)
+            except httpx2.ConnectError as exc:
+                if not _connection_refused(exc):
+                    raise ProviderRequestFailed("connection_error") from None
+                transient = TransientChatFailure()
+            except (
+                httpx2.HTTPError,
+                httpx2.InvalidURL,
+                OSError,
+                anyio.BrokenResourceError,
+                anyio.ClosedResourceError,
+            ):
+                if task is not None and task.cancelling() > cancellations:
+                    raise asyncio.CancelledError from None
+                raise ProviderRequestFailed("transport_error") from None
+            finally:
+                if response is not None:
+                    primary = exception()
+                    try:
+                        await response.aclose()
+                    except (
+                        httpx2.HTTPError,
+                        OSError,
+                        anyio.BrokenResourceError,
+                        anyio.ClosedResourceError,
+                    ):
+                        if task is not None and task.cancelling() > cancellations:
+                            raise asyncio.CancelledError from None
+                        if primary is None:
+                            raise ProviderRequestFailed(
+                                "response_cleanup_failed"
+                            ) from None
+                        logger.warning("provider_response_close_failed")
+            if cleanup.failed:
+                raise ProviderRequestFailed("response_cleanup_failed")
+            if transient is None:
+                raise RuntimeError("chat_exchange_outcome_missing")
+            attempt.status = "timeout" if transient.timeout else "failed"
+            raise transient
 
     async def _complete[Candidate](
         self,
@@ -928,22 +1059,23 @@ class OllamaRagAnswerGenerator(_Ollama):
     def fits(
         cls, context: RagContext, settings: LLMSettings, policy: RequestPolicy
     ) -> bool:
+        secondary = secondary_model(settings.model, "rag", settings.fallback_enabled)
         return all(
             len(
                 cls.request_body(
                     context,
-                    model=settings.model,
+                    model=model,
                     max_tokens=policy.max_output_tokens,
                     feedback=feedback,
                 )
             )
             <= settings.max_request_bytes
+            for model in {settings.model, secondary or settings.model}
             for feedback in (None, *RAG_FEEDBACK.values())
         )
 
     @staticmethod
-    def _candidate(envelope: object, context: RagContext) -> RagAnswer:
-        wire = _validated_completion(envelope, RagAnswerWire)
+    def _candidate(wire: RagAnswerWire, context: RagContext) -> RagAnswer:
         cited_ids = tuple(UUID(value) for value in wire.cited_chunk_ids)
         evidence = {chunk.chunk_id: chunk for chunk in context.chunks}
         text = guard_output(wire.text, RAG_INSTRUCTIONS, limit=1600)
@@ -973,8 +1105,35 @@ class OllamaRagAnswerGenerator(_Ollama):
             missing_information=missing,
         )
 
+    @classmethod
+    def validate_cached(cls, answer: RagAnswer, context: RagContext) -> RagAnswer:
+        try:
+            wire = RagAnswerWire.model_validate(
+                {
+                    "status": "insufficient_evidence"
+                    if answer.insufficient_evidence
+                    else "answered",
+                    "text": answer.answer,
+                    "cited_chunk_ids": [
+                        str(item.chunk_id) for item in answer.citations
+                    ],
+                    "reasoning": answer.reasoning,
+                    "missing_information": list(answer.missing_information),
+                }
+            )
+        except ValidationError:
+            raise GroundedAnswerValidationError("invalid_schema") from None
+        candidate = cls._candidate(wire, context)
+        if candidate != answer:
+            raise GroundedAnswerValidationError("invalid_invariants")
+        return candidate
+
     async def generate(
-        self, *, context: RagContext, capture: RagValidationCapture | None = None
+        self,
+        *,
+        context: RagContext,
+        capture: RagValidationCapture | None = None,
+        on_cacheable: Callable[[RagAnswer], None] | None = None,
     ) -> RagAnswer:
         # A transport retry also consumes an ordinal, even without an envelope.
         initial = self._execution.attempts
@@ -992,9 +1151,18 @@ class OllamaRagAnswerGenerator(_Ollama):
             ):
                 capture = None
 
+        def render(feedback: str | None) -> bytes:
+            return self.request_body(
+                context,
+                model=self._settings.model,
+                max_tokens=self._execution.policy.max_output_tokens,
+                feedback=feedback,
+            )
+
         def validate(envelope: object) -> RagAnswer:
             try:
-                candidate = self._candidate(envelope, context)
+                wire = _validated_completion(envelope, RagAnswerWire)
+                candidate = self._candidate(wire, context)
             except GroundedAnswerValidationError as exc:
                 record(envelope, exc.reason)
                 raise
@@ -1002,6 +1170,17 @@ class OllamaRagAnswerGenerator(_Ollama):
                 record(envelope, type(exc).__name__)
                 raise
             record(envelope, "accepted")
+            attempt = self._execution.last_chat
+            if (
+                on_cacheable is not None
+                and attempt is not None
+                and self._execution.canonical_primary(attempt, render(None))
+                and not any(
+                    contains_sensitive(field)
+                    for field in (wire.text, wire.reasoning, *wire.missing_information)
+                )
+            ):
+                on_cacheable(candidate)
             return candidate
 
         with self._phase("rag_final") as phase:
@@ -1010,12 +1189,7 @@ class OllamaRagAnswerGenerator(_Ollama):
             answer = await self._complete(
                 phase=phase,
                 phase_name="rag_final",
-                render=lambda feedback: self.request_body(
-                    context,
-                    model=self._settings.model,
-                    max_tokens=self._execution.policy.max_output_tokens,
-                    feedback=feedback,
-                ),
+                render=render,
                 validate=validate,
                 feedback=RAG_FEEDBACK,
             )

@@ -8,6 +8,7 @@ from uuid import UUID
 
 import httpx2
 
+from app.adapters.admission import production_session
 from app.adapters.embeddings import OllamaEmbeddingAdapter, make_embedding_http_client
 from app.adapters.ollama import (
     OllamaRagAnswerGenerator,
@@ -21,7 +22,9 @@ from app.core.config import (
     load_embedding_settings,
     load_llm_settings,
     load_rag_document_scope,
+    load_trace_settings,
 )
+from app.core.telemetry import current_span, is_local_endpoint
 from app.database.retrieval import CandidateReader
 from app.domain.grounded_answers import (
     AnswerInputTooLarge,
@@ -30,6 +33,7 @@ from app.domain.grounded_answers import (
 )
 from app.domain.rag_answers import RagAnswer, RagContext
 from app.services.grounded_answers import AnswerControl, Progress, ProgressCallback
+from app.services.rag_cache import RagCacheAccess
 from app.services.retrieval import (
     HybridRetriever,
     RetrievalObserver,
@@ -104,9 +108,13 @@ async def answer_question(
     generation_transport: httpx2.AsyncBaseTransport | None = None,
     observe: RetrievalObserver | None = None,
     capture: RagCapture | None = None,
+    cache_access: RagCacheAccess | None = None,
 ) -> RagAnswer:
     policy = RequestPolicy()
-    execution = RequestExecutionController(policy, max_attempts=5, outstanding=3)
+    session = control.session or production_session(load_trace_settings())
+    execution = RequestExecutionController(
+        policy, max_attempts=5, outstanding=3, session=session, output_limit=1536
+    )
     bounds = capture
 
     def start(deadline: float) -> None:
@@ -149,6 +157,7 @@ async def answer_question(
         )
         await report(Progress.RETRIEVING)
         embedding_settings = load_embedding_settings()
+        session.require_local(is_local_endpoint(embedding_settings.base_url))
         async with _owned_client(
             make_embedding_http_client(embedding_settings)
             if embedding_transport is None
@@ -190,6 +199,33 @@ async def answer_question(
         if not context.chunks:
             raise AnswerInputTooLarge("evidence_does_not_fit")
 
+        cache_key = (
+            cache_access.cache.key(query, context, settings, policy.max_output_tokens)
+            if cache_access is not None
+            else None
+        )
+        if cache_access is not None and cache_key is not None:
+            root = current_span()
+            if root is not None:
+                root.cache_lookups = 1
+            cached = cache_access.cache.lookup(cache_key)
+            if cached is not None:
+                try:
+                    validated = OllamaRagAnswerGenerator.validate_cached(
+                        cached, context
+                    )
+                except GroundedAnswerError:
+                    cache_access.cache.discard(cache_key, cached)
+                else:
+                    cache_access.hit = True
+                    return validated
+            if root is not None:
+                root.cache_misses = 1
+
+        def remember(answer: RagAnswer) -> None:
+            if cache_access is not None and cache_key is not None:
+                cache_access.pending = (cache_key, answer)
+
         await report(Progress.GENERATING)
         async with _owned_client(
             make_llm_http_client(settings)
@@ -198,7 +234,11 @@ async def answer_question(
         ) as client:
             return await OllamaRagAnswerGenerator(
                 settings=settings, client=client, execution=execution
-            ).generate(context=context, capture=capture)
+            ).generate(
+                context=context,
+                capture=capture,
+                on_cacheable=remember if cache_key is not None else None,
+            )
 
     control.execution = execution
     try:

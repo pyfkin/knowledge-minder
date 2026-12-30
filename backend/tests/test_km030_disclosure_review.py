@@ -21,6 +21,8 @@ from app.domain.grounded_answers import AnswerRefused
 from app.domain.retrieval import ACTIVE_PROFILE
 from app.services import grounded_answers
 
+pytestmark = pytest.mark.usefixtures("synthetic_provider")
+
 
 @pytest.mark.parametrize(
     ("value", "label"),
