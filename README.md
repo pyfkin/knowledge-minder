@@ -146,13 +146,13 @@ Ollama for planning and final generation. It sends SSE progress and a validated
 terminal result to the HTTP client. Application startup, health, and document
 operations require no provider configuration.
 
-The current verified target is Ollama 0.40.22 at `http://127.0.0.1:11434/v1` with
+The historical KM-011 V1 schema compatibility run used Ollama 0.40.22 at `http://127.0.0.1:11434/v1` with
 `qwen3:4b-instruct` (KM-010 model ID `0edcdef34593`). The
 [environment template](.env.example) lists the optional settings. Process
 environment values take precedence over the repository-root dotenv file. For
 local answer requests, start PostgreSQL, apply migrations, make the configured
 model available on local Ollama, and start the backend on loopback. Local Ollama
-uses an empty `LLM_API_KEY` by default.
+uses an empty `LLM_API_KEY` by default. Configure positive request input and rolling input/output token budgets before sending answer requests. Set `TRACE_LOCAL_NO_BILLING=true` when the configured local routes incur USD 0 in external API charges.
 Use controlled local deployment and synthetic data. Keep
 `PYDANTIC_SETTINGS_DEBUG` disabled and the `httpx2` and `httpcore2` logging
 levels at WARNING or higher. External disclosure requires separate authorization.
@@ -640,7 +640,7 @@ Both document allowlists must be subsets of `RAG_ALLOWED_DOCUMENT_IDS`. Set the 
 
 ## Local incident triage
 
-Start the [local MCP server](#local-mcp-server) and Ollama separately. From `backend/`, run the CLI with the existing environment. Set `MCP_BEARER_TOKEN` to the server's local credential and set `MCP_PORT` when the server uses a port other than `8001`. The CLI reads `LLM_BASE_URL` (default `http://127.0.0.1:11434/v1`), `LLM_MODEL`, and the optional `LLM_API_KEY` from the process environment. Supply credentials through the environment and use synthetic incident data for local verification.
+Start the [local MCP server](#local-mcp-server) and Ollama separately. From `backend/`, run the CLI with the existing environment. Set `MCP_BEARER_TOKEN` to the server's local credential and set `MCP_PORT` when the server uses a port other than `8001`. The CLI reads `LLM_BASE_URL` (default `http://127.0.0.1:11434/v1`), `LLM_MODEL`, and the optional `LLM_API_KEY` from the process environment. Supply credentials through the environment and use synthetic incident data for local verification. Configure positive `BUDGET_MAX_INPUT_TOKENS`, `BUDGET_ROLLING_INPUT_TOKENS`, and `BUDGET_ROLLING_OUTPUT_TOKENS` for the CLI. For routes verified to incur USD 0 in external API charges, set `TRACE_LOCAL_NO_BILLING=true` on the relevant processes, including MCP embedding.
 
 ```powershell
 'Investigate the synthetic incident and draft a supported update for review.' | .\.venv\Scripts\python.exe -m app.incident_triage
@@ -649,3 +649,7 @@ Start the [local MCP server](#local-mcp-server) and Ollama separately. From `bac
 The CLI reads one UTF-8 goal up to 384 bytes and prints one JSON result with a terminal reason and safe step evidence. Exit code `0` means the workflow completed or paused at `awaiting_approval`. That pause returns a draft for review. It does not dispatch a ticket update or establish that the draft is grounded in the evidence. Other classified outcomes exit `1`. Ctrl+C exits `130` after local cleanup. The offline verifier exercises the pinned SDK and the local workflow with fake provider and retrieval inputs. [KM-023 contract](context/specs/16-agent-integration-and-mcp-client.md)
 
 The [HW7 release record](docs/verification/hw7-release.md) records the verified implementation candidate, the live MCP/RAG demonstration and the remaining submission gates.
+
+## Homework 9 release verification
+
+The [HW9 release record](docs/verification/hw9-release.md) maps the mentor requirements to Windows offline and sanitized live evidence. The live records show guardrail interception, a linked Agent and MCP workflow, pre-generation budget denial, and breaker opening with real secondary generation. The record includes the failed live recovery, incomplete exact-cache exercise, and remaining delivery checks. Hosted Linux `make check` is **NOT RUN**.
