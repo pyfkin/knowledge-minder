@@ -6,7 +6,25 @@ from urllib.parse import urlsplit
 import asyncpg  # type: ignore[import-untyped]
 import pytest
 
+from app.adapters.admission import ProviderSession, use_provider_session
+
 TEST_DATABASE = "knowledge_minder_test"
+
+
+@pytest.fixture
+def synthetic_provider():
+    """Provide explicit admission evidence only to controlled offline tests."""
+    with use_provider_session(
+        ProviderSession(
+            input_estimate=lambda _destination, _model, _body: 128,
+            cost_bound=lambda _destination, _model, _body: 0,
+            local_no_billing=True,
+            max_input_tokens=4096,
+            rolling_input_tokens=65_536,
+            rolling_output_tokens=65_536,
+        )
+    ):
+        yield
 
 
 @pytest.fixture

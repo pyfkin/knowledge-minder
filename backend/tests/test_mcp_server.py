@@ -15,6 +15,7 @@ from test_mcp_tools import (
     config,
 )
 
+from app.core.config import EmbeddingSettings
 from app.database.retrieval import ChunkCandidate
 from app.domain.agent import JsonObject
 from app.domain.retrieval import RetrievedChunk
@@ -392,7 +393,10 @@ def test_production_embedding_client_closes_when_server_deadline_expires(monkeyp
             base_url="http://127.0.0.1:11434",
             trust_env=False,
         ) as downstream:
-            monkeypatch.setattr(process, "load_embedding_settings", lambda: None)
+            monkeypatch.setenv("TRACE_LOCAL_NO_BILLING", "true")
+            monkeypatch.setattr(
+                process, "load_embedding_settings", EmbeddingSettings.model_construct
+            )
             monkeypatch.setattr(
                 process, "make_embedding_http_client", lambda settings: downstream
             )
@@ -582,7 +586,10 @@ def test_sdk_external_cancellation_closes_production_embedding_resources(
         downstream = httpx2.AsyncClient(
             transport=Transport(), base_url="http://127.0.0.1:11434", trust_env=False
         )
-        monkeypatch.setattr(process, "load_embedding_settings", lambda: None)
+        monkeypatch.setenv("TRACE_LOCAL_NO_BILLING", "true")
+        monkeypatch.setattr(
+            process, "load_embedding_settings", EmbeddingSettings.model_construct
+        )
         monkeypatch.setattr(
             process, "make_embedding_http_client", lambda settings: downstream
         )

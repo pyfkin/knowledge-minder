@@ -1,7 +1,10 @@
 import math
 from collections.abc import Callable
+from dataclasses import replace
 from uuid import UUID
 
+from app.core.guardrails import blocks_instruction, search_text
+from app.core.telemetry import span
 from app.database.retrieval import CandidateReader, Candidates, ChunkCandidate
 from app.domain.grounded_answers import (
     AnswerConfigurationInvalid,
@@ -68,7 +71,7 @@ def authorized_search_query(
         raise AnswerInputInvalid("source_not_allowed")
 
     try:
-        return SearchQuery(
+        query = SearchQuery(
             text=question,
             service_name=service_name,
             document_ids=tuple(dict.fromkeys(document_ids)),
@@ -77,6 +80,14 @@ def authorized_search_query(
         )
     except ValueError:
         raise AnswerInputInvalid("invalid_search_query") from None
+    if blocks_instruction(question):
+        raise AnswerInputInvalid("direct_instruction")
+    safe_text = search_text(question)
+    if safe_text == question:
+        return query
+    if not any(character.isalnum() for character in safe_text):
+        raise AnswerInputInvalid("no_searchable_text")
+    return replace(query, text=safe_text)
 
 
 class HybridRetriever:
@@ -93,6 +104,13 @@ class HybridRetriever:
         self.capture_error: str | None = None
 
     async def retrieve(self, *, query: SearchQuery) -> tuple[RetrievedChunk, ...]:
+        with span("retrieval.hybrid") as trace:
+            trace.top_k = query.limit
+            chunks = await self._retrieve(query)
+            trace.hits = len(chunks)
+            return chunks
+
+    async def _retrieve(self, query: SearchQuery) -> tuple[RetrievedChunk, ...]:
         if query.profile_hash != ACTIVE_PROFILE.profile_hash:
             raise AnswerConfigurationInvalid("incompatible_retrieval_profile")
 

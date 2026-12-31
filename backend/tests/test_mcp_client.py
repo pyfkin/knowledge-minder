@@ -12,6 +12,7 @@ from test_mcp_tools import CHUNK, INCIDENT, Dependencies, config
 from app.core.config import McpClientSettings
 from app.domain.agent import JsonObject, ToolError, ToolFailure
 from app.incident_triage import _Resources
+from app.mcp_server import client as mcp_client
 from app.mcp_server import server
 from app.mcp_server.client import open_mcp_executor
 from app.mcp_server.contracts import SEARCH, TICKET
@@ -70,6 +71,30 @@ def test_direct_refusal_and_no_argument_coercion():
             with pytest.raises(ToolFailure):
                 await executor.execute(TICKET, draft)
             assert all(x["method"] != "tools/call" for x in transport.requests)
+
+    asyncio.run(scenario())
+
+
+def test_call_deadline_does_not_repeat_an_uncertain_dispatch(monkeypatch):
+    monkeypatch.setattr(mcp_client, "CALL_SECONDS", 0.1)
+
+    async def scenario():
+        class LostResponse(OfflineMcp):
+            async def handle_async_request(self, request):
+                response = await super().handle_async_request(request)
+                if json.loads(request.content)["method"] == "tools/call":
+                    await response.aclose()
+                    await asyncio.Event().wait()
+                return response
+
+        app = server.create_app(config(), Dependencies().tools())
+        transport = LostResponse(app)
+        async with running(app), client(transport) as executor:
+            await executor.list_tools()
+            with pytest.raises(ToolFailure, match="mcp_call_failed"):
+                await executor.execute(SEARCH, JsonObject('{"query":"incident"}'))
+        assert [item["method"] for item in transport.requests].count("tools/call") == 1
+        assert transport.closed
 
     asyncio.run(scenario())
 

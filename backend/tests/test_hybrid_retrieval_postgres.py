@@ -72,6 +72,7 @@ def chunk_ids(candidates):
     return [chunk.chunk_id for chunk in candidates]
 
 
+@pytest.mark.usefixtures("synthetic_provider")
 def test_v2_workflow_discloses_only_scoped_indexed_chunks(
     postgres_dsn, connect_to_test_database, monkeypatch
 ):

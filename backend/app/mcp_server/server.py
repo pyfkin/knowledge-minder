@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from hmac import compare_digest
 
 from anyio import move_on_after
@@ -9,12 +9,14 @@ from mcp import MCPError, types
 from mcp.server.lowlevel import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.datastructures import Headers
+from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import McpConfiguration
+from app.core.telemetry import Telemetry, correlation_ids, span
 from app.domain.agent import JsonObject, ToolError, ToolResult
-from app.mcp_server.contracts import catalog, failure, wire_result
+from app.mcp_server.contracts import INPUT_MODELS, catalog, failure, wire_result
 from app.mcp_server.tools import McpTools
 
 HOST = "127.0.0.1"
@@ -132,7 +134,9 @@ class _Admission:
         await self._app(scope, receive, send)
 
 
-def create_app(config: McpConfiguration, workflows: McpTools) -> ASGIApp:
+def create_app(
+    config: McpConfiguration, workflows: McpTools, *, telemetry: Telemetry | None = None
+) -> ASGIApp:
     resource = types.Resource(
         uri=HEALTH_URI, name="health-summary", mime_type="application/json"
     )
@@ -163,40 +167,72 @@ def create_app(config: McpConfiguration, workflows: McpTools) -> ASGIApp:
             raise MCPError(code=-32603, message="deadline_exceeded") from None
 
     async def call_tool(
-        _ctx, params: types.CallToolRequestParams
+        ctx, params: types.CallToolRequestParams
     ) -> types.CallToolResult:
-        work: asyncio.Task[ToolResult] | None = None
-        try:
-            try:
-                async with _work_deadline():
-                    arguments = JsonObject.from_mapping(params.arguments or {})
-                    work = asyncio.create_task(
-                        workflows.execute(params.name, arguments)
-                    )
-                    return wire_result(await asyncio.shield(work))
-            except asyncio.CancelledError, _DeadlineExpired:
-                # The work timer has exited. Forward cancellation to the owned
-                # worker and let its asynchronous teardown use the separate grace.
-                if work is not None:
-                    work.cancel()
-                    # The directly awaited gather forwards grace expiry and drains
-                    # the worker before the handler exits.
-                    with move_on_after(CLEANUP_SECONDS, shield=True) as cleanup:
-                        await asyncio.gather(work, return_exceptions=True)
-                    if cleanup.cancel_called:
-                        logger.warning("mcp_tool_cleanup_deadline_exceeded")
-                raise
-        except _DeadlineExpired:
-            return wire_result(
-                failure(
-                    ToolError.UNAVAILABLE, tool=params.name, reason="deadline_exceeded"
-                )
+        # The SDK carries the HTTP request admitted by _Admission, even when
+        # dispatch happens in a different task from the ASGI request.
+        request = ctx.request
+        remote = None
+        if telemetry is not None and isinstance(request, Request):
+            remote = correlation_ids(
+                request.headers.getlist("X-Trace-Id"),
+                request.headers.getlist("X-Parent-Span-Id"),
             )
-        except TimeoutError:
-            return wire_result(failure(ToolError.UNAVAILABLE, tool=params.name))
-        except Exception:  # noqa: BLE001 - Sanitize unexpected failures at the protocol boundary.
-            logger.error("mcp_tool_internal_error")
-            raise MCPError(code=-32603, message="Internal server error") from None
+        trace_id, parent_span_id = remote or (None, None)
+        with (
+            span(
+                "tool.execute",
+                telemetry=telemetry,
+                trace_id=trace_id,
+                parent_span_id=parent_span_id,
+                root=True,
+            )
+            if telemetry is not None
+            else nullcontext()
+        ) as trace:
+            if trace is not None and params.name in INPUT_MODELS:
+                trace.tool_name = params.name
+            work: asyncio.Task[ToolResult] | None = None
+            try:
+                try:
+                    async with _work_deadline():
+                        arguments = JsonObject.from_mapping(params.arguments or {})
+                        work = asyncio.create_task(
+                            workflows.execute(params.name, arguments)
+                        )
+                        result = await asyncio.shield(work)
+                        if trace is not None and result.error is not None:
+                            trace.status = "failed"
+                        return wire_result(result)
+                except asyncio.CancelledError, _DeadlineExpired:
+                    # The work timer has exited. Forward cancellation to the owned
+                    # worker and let its asynchronous teardown use the separate grace.
+                    if work is not None:
+                        work.cancel()
+                        # The directly awaited gather forwards grace expiry and drains
+                        # the worker before the handler exits.
+                        with move_on_after(CLEANUP_SECONDS, shield=True) as cleanup:
+                            await asyncio.gather(work, return_exceptions=True)
+                        if cleanup.cancel_called:
+                            logger.warning("mcp_tool_cleanup_deadline_exceeded")
+                    raise
+            except _DeadlineExpired:
+                if trace is not None:
+                    trace.status = "timeout"
+                return wire_result(
+                    failure(
+                        ToolError.UNAVAILABLE,
+                        tool=params.name,
+                        reason="deadline_exceeded",
+                    )
+                )
+            except TimeoutError:
+                if trace is not None:
+                    trace.status = "timeout"
+                return wire_result(failure(ToolError.UNAVAILABLE, tool=params.name))
+            except Exception:  # noqa: BLE001 - Sanitize unexpected failures at the protocol boundary.
+                logger.error("mcp_tool_internal_error")
+                raise MCPError(code=-32603, message="Internal server error") from None
 
     server = Server(
         "Knowledge Minder",

@@ -16,6 +16,7 @@ from app.domain.agent import (
     FailureCode,
     FinalAnswer,
     LLMPort,
+    ProviderAdmissionRejected,
     ProviderFailure,
     StepEvidence,
     StopReason,
@@ -38,9 +39,18 @@ class _Stop(Exception):
 
 
 class AgentRunner:
-    def __init__(self, llm: LLMPort, tools: ToolExecutorPort) -> None:
+    def __init__(
+        self,
+        llm: LLMPort,
+        tools: ToolExecutorPort,
+        *,
+        on_start: Callable[[float], None] | None = None,
+        has_inference_capacity: Callable[[], bool] | None = None,
+    ) -> None:
         self._llm = llm
         self._tools = tools
+        self._on_start = on_start
+        self._has_inference_capacity = has_inference_capacity
 
     async def run(self, goal: str, limits: AgentLimits = DEFAULT_LIMITS) -> AgentResult:
         initial = AgentState(goal)
@@ -59,6 +69,8 @@ class AgentRunner:
         try:
             async with timeout:
                 check_deadline()
+                if self._on_start is not None:
+                    self._on_start(deadline)
                 specs = await self._discover()
                 check_deadline()
                 catalog.update((spec.name, spec) for spec in specs)
@@ -131,7 +143,7 @@ class AgentRunner:
                 )
             except ProviderFailure as exc:
                 steps[-1] = replace(steps[-1], usage=exc.usage)
-                if (
+                if isinstance(exc, ProviderAdmissionRejected) or (
                     exc.usage is not None
                     and total + exc.usage.total > limits.max_total_tokens
                 ):
@@ -166,6 +178,11 @@ class AgentRunner:
                 raise _Stop(StopReason.LOOP_DETECTED)
 
             check_deadline()
+            if (
+                self._has_inference_capacity is not None
+                and not self._has_inference_capacity()
+            ):
+                raise _Stop(StopReason.BUDGET_EXCEEDED)
             steps[-1] = replace(steps[-1], dispatch=DispatchStatus.OUTCOME_UNKNOWN)
             result = await self._execute(proposal)
             steps[-1] = replace(

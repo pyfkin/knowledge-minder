@@ -20,6 +20,11 @@ from starlette.applications import Starlette
 from starlette.types import ASGIApp
 
 from app import incident_triage
+from app.adapters.admission import (
+    ProviderSession,
+    estimate_chat_input,
+    use_provider_session,
+)
 from app.core.config import (
     EmbeddingSettings,
     LLMSettings,
@@ -461,10 +466,20 @@ async def run(
     for case in cases:
         recorder = Recorder()
         try:
-            if isinstance(case.input, AgentInput):
-                await _agent(case, fixtures, recorder)
-            else:
-                await _retrieve_or_rag(case, fixtures, recorder)
+            # Use normal estimation and settlement with explicit offline pricing.
+            with use_provider_session(
+                ProviderSession(
+                    input_estimate=estimate_chat_input,
+                    local_no_billing=True,
+                    max_input_tokens=8192,
+                    rolling_input_tokens=8192,
+                    rolling_output_tokens=4096,
+                )
+            ):
+                if isinstance(case.input, AgentInput):
+                    await _agent(case, fixtures, recorder)
+                else:
+                    await _retrieve_or_rag(case, fixtures, recorder)
         except GroundedAnswerError:
             # Recorder retains the authoritative workflow exit and observed prefix.
             if recorder.record.terminal is None:

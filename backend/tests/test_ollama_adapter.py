@@ -10,15 +10,22 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
+from app.adapters.admission import (
+    ProviderSession,
+    estimate_chat_input,
+    use_provider_session,
+)
 from app.adapters.ollama import (
     FEEDBACK,
     GroundedAnswerWire,
     OllamaGroundedAnswerGenerator,
     OllamaGroundedSourcePlanner,
+    OllamaRagAnswerGenerator,
     make_llm_http_client,
 )
 from app.adapters.request_execution import RequestExecutionController, RequestPolicy
-from app.core.config import LLMSettings
+from app.core.config import LLMSettings, TraceSettings
+from app.core.telemetry import Telemetry, span
 from app.domain.grounded_answers import (
     AnswerDeadlineExceeded,
     AnswerInputInvalid,
@@ -29,6 +36,7 @@ from app.domain.grounded_answers import (
     DocumentExcerpt,
     GroundedAnswerContext,
     GroundedAnswerError,
+    ProviderBudgetExceeded,
     ProviderProtocolError,
     ProviderRequestFailed,
     SourceOffer,
@@ -38,6 +46,9 @@ from app.domain.grounded_answers import (
     ToolPolicyViolation,
     ValidationReason,
 )
+from app.domain.rag_answers import RagContext
+
+pytestmark = pytest.mark.usefixtures("synthetic_provider")
 
 ID = UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 CONTEXT = GroundedAnswerContext(
@@ -189,6 +200,215 @@ def test_insufficient_evidence() -> None:
     assert result.missing_information == ("Release date",)
 
 
+def test_mock_transport_does_not_supply_an_estimator() -> None:
+    with use_provider_session(
+        ProviderSession(
+            local_no_billing=True,
+            max_input_tokens=4096,
+            rolling_input_tokens=4096,
+            rolling_output_tokens=4096,
+        )
+    ):
+        workflow = Workflow()
+        with pytest.raises(ProviderBudgetExceeded, match="input_estimate_unavailable"):
+            asyncio.run(workflow.run())
+    assert workflow.execution.attempts == 0
+    assert not workflow.requests
+    assert workflow.client.is_closed
+
+
+def test_estimated_input_admission_matches_actual_request_bytes() -> None:
+    probe = Workflow()
+    asyncio.run(probe.run(httpx2.Response(200, json=completion())))
+    (request,) = probe.requests
+    estimate = (len(request.content) + 2) // 3 + 128
+    for limit in (estimate - 1, estimate):
+        session = ProviderSession(
+            local_no_billing=True,
+            input_estimate=estimate_chat_input,
+            max_input_tokens=limit,
+            rolling_input_tokens=limit,
+            rolling_output_tokens=768,
+        )
+        with use_provider_session(session):
+            workflow = Workflow()
+            if limit < estimate:
+                with pytest.raises(
+                    ProviderBudgetExceeded, match="token_or_cost_budget_exhausted"
+                ):
+                    asyncio.run(workflow.run())
+                assert workflow.requests == []
+            else:
+                asyncio.run(workflow.run(httpx2.Response(200, json=completion())))
+                (admitted,) = workflow.requests
+                assert admitted.content == request.content
+                assert session.availability().input == 0
+
+
+@pytest.mark.parametrize("first_v2", [False, True])
+@pytest.mark.parametrize("violation", [False, True])
+def test_structured_v1_v2_share_provider_state_but_planning_is_distinct(
+    first_v2, violation
+):
+    session = ProviderSession(
+        input_estimate=lambda *_: 128,
+        local_no_billing=True,
+        max_input_tokens=4096,
+        rolling_input_tokens=8192,
+        rolling_output_tokens=8192,
+    )
+    settings = LLMSettings.model_construct()
+    sent = []
+
+    async def generate(v2, response, *, planner=False):
+        def transport(request):
+            sent.append(json.loads(request.content))
+            return response
+
+        execution = RequestExecutionController(
+            RequestPolicy(transport_backoffs=()), max_attempts=4, session=session
+        )
+        async with make_llm_http_client(
+            settings, transport=httpx2.MockTransport(transport)
+        ) as client:
+            if planner:
+                context = SourcePlanningContext(
+                    CONTEXT.question, CONTEXT.excerpts, (SourceOffer(ID, "Title"),)
+                )
+                generator = OllamaGroundedSourcePlanner(
+                    settings=settings, client=client, execution=execution
+                )
+                return await execution.run(
+                    lambda: generator.select_source(context=context)
+                )
+            if v2:
+                rag = OllamaRagAnswerGenerator(
+                    settings=settings, client=client, execution=execution
+                )
+                return await execution.run(
+                    lambda: rag.generate(context=RagContext(CONTEXT.question, ()))
+                )
+            grounded = OllamaGroundedAnswerGenerator(
+                settings=settings, client=client, execution=execution
+            )
+            return await execution.run(lambda: grounded.generate(context=CONTEXT))
+
+    def success(v2):
+        content = (
+            json.dumps(
+                {
+                    "status": "insufficient_evidence",
+                    "text": "Insufficient evidence",
+                    "reasoning": "No sources",
+                    "missing_information": ["Source"],
+                    "cited_chunk_ids": [],
+                }
+            )
+            if v2
+            else json.dumps(DRAFT)
+        )
+        return httpx2.Response(200, json=completion(content))
+
+    async def scenario():
+        if violation:
+            with pytest.raises(ProviderProtocolError, match="provider_cap_violation"):
+                await generate(
+                    first_v2,
+                    httpx2.Response(
+                        200,
+                        json=completion(
+                            usage={"prompt_tokens": 2, "completion_tokens": 769}
+                        ),
+                    ),
+                )
+            expected = 1
+        else:
+            for v2 in (first_v2, not first_v2, first_v2):
+                with pytest.raises(
+                    ProviderRequestFailed, match="transport_retries_exhausted"
+                ):
+                    await generate(v2, httpx2.Response(503))
+            expected = 3
+        with pytest.raises(ProviderRequestFailed, match="circuit_open"):
+            await generate(not first_v2, success(not first_v2))
+        assert len(sent) == expected
+        await generate(False, httpx2.Response(200, json=completion()), planner=True)
+        assert len(sent) == expected + 1 and "tools" in sent[-1]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("probe", ["malformed", "valid", "transient", "application"])
+def test_structured_probe_health_and_telemetry(probe):
+    now = 0.0
+    session = ProviderSession(
+        input_estimate=lambda *_: 128,
+        local_no_billing=True,
+        clock=lambda: now,
+        max_input_tokens=4096,
+        rolling_input_tokens=8192,
+        rolling_output_tokens=8192,
+    )
+    lines = []
+    writer = Telemetry(TraceSettings.model_construct(), sink=lines.append)
+
+    async def scenario():
+        nonlocal now
+        for _ in range(3):
+            with pytest.raises(ProviderRequestFailed):
+                await Workflow(policy=RequestPolicy(transport_backoffs=())).run(
+                    httpx2.Response(503)
+                )
+        now = 30
+        responses = {
+            "malformed": httpx2.Response(
+                200, json={"choices": [{"message": {"role": "assistant"}}]}
+            ),
+            "valid": httpx2.Response(200, json=completion()),
+            "transient": httpx2.Response(503),
+            "application": httpx2.Response(
+                200, json=completion("invalid application JSON")
+            ),
+        }
+        with span("grounded.answer", telemetry=writer):
+            workflow = Workflow(policy=RequestPolicy(transport_backoffs=()))
+            if probe in {"malformed", "transient"}:
+                with pytest.raises(
+                    ProviderProtocolError
+                    if probe == "malformed"
+                    else ProviderRequestFailed
+                ):
+                    await workflow.run(responses[probe])
+            elif probe == "application":
+                await workflow.run(
+                    responses[probe], httpx2.Response(200, json=completion())
+                )
+            else:
+                await workflow.run(responses[probe])
+        blocked = probe in {"malformed", "transient"}
+        subsequent = Workflow()
+        if blocked:
+            with pytest.raises(ProviderRequestFailed, match="circuit_open"):
+                await subsequent.run()
+            assert not subsequent.requests
+        else:
+            await subsequent.run(httpx2.Response(200, json=completion()))
+
+    try:
+        with use_provider_session(session):
+            asyncio.run(scenario())
+    finally:
+        writer.close()
+    root = [json.loads(line) for line in lines][-1]
+    outcome = {"malformed": "inconclusive", "transient": "reopened"}.get(
+        probe, "closed"
+    )
+    assert root["circuit_probes"] == 1
+    assert root["circuit_probe_outcomes"] == {
+        key: int(key == outcome) for key in ("closed", "reopened", "inconclusive")
+    }
+
+
 @pytest.mark.parametrize(
     ("response", "error"),
     [
@@ -298,11 +518,12 @@ def test_validation_retry_uses_fixed_feedback(
     )
     assert result.status == "answered"
     initial, retried = (json.loads(request.content) for request in workflow.requests)
-    assert (
-        retried["messages"][0]["content"]
-        == initial["messages"][0]["content"] + "\n" + FEEDBACK[reason]
+    assert retried["messages"][0] == initial["messages"][0]
+    assert json.loads(retried["messages"][1]["content"]) == (
+        json.loads(initial["messages"][1]["content"])
+        | {"validation_feedback": FEEDBACK[reason]}
     )
-    retried["messages"][0] = initial["messages"][0]
+    retried["messages"][1] = initial["messages"][1]
     assert retried == initial
     assert b"REJECTED_MARKER" not in workflow.requests[-1].content
     assert workflow.execution.attempts == 2
@@ -369,7 +590,7 @@ def test_terminal_http_status(status: int) -> None:
     [
         (httpx2.ConnectTimeout("SYNTHETIC_ERROR"), True, ""),
         (httpx2.ConnectError("SYNTHETIC_ERROR"), False, "connection_error"),
-        (httpx2.ReadTimeout("SYNTHETIC_ERROR"), False, "read_timeout"),
+        (httpx2.ReadTimeout("SYNTHETIC_ERROR"), True, ""),
         (httpx2.PoolTimeout("SYNTHETIC_ERROR"), False, "transport_error"),
         (httpx2.WriteTimeout("SYNTHETIC_ERROR"), False, "transport_error"),
         (httpx2.RemoteProtocolError("SYNTHETIC_ERROR"), False, "transport_error"),
@@ -543,6 +764,59 @@ class WaitingStream(TrackedStream):
         yield b"}"
 
 
+def test_active_attempt_timeout_closes_local_stream_before_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempt_timers: list[asyncio.Timeout] = []
+    timeout = asyncio.timeout
+
+    def capture(seconds: float | None) -> asyncio.Timeout:
+        timer = timeout(seconds)
+        if seconds == 75:
+            attempt_timers.append(timer)
+        return timer
+
+    monkeypatch.setattr(asyncio, "timeout", capture)
+
+    async def verify() -> None:
+        entered = asyncio.Event()
+        stream = WaitingStream(entered)
+        settings = LLMSettings(_env_file=None)
+        execution = RequestExecutionController(
+            RequestPolicy(), max_attempts=4, sleep=record_delay
+        )
+
+        def respond(_request: httpx2.Request) -> httpx2.Response:
+            if execution.attempts == 1:
+                return httpx2.Response(200, stream=stream)
+            assert execution.attempts == 2 and stream.closed
+            return httpx2.Response(200, json=completion())
+
+        async with (
+            timeout(2),
+            make_llm_http_client(
+                settings, transport=httpx2.MockTransport(respond)
+            ) as client,
+        ):
+            generator = OllamaGroundedAnswerGenerator(
+                settings=settings, client=client, execution=execution
+            )
+            async with asyncio.TaskGroup() as tasks:
+                result = tasks.create_task(
+                    execution.run(lambda: generator.generate(context=CONTEXT))
+                )
+                await entered.wait()
+                (first,) = attempt_timers
+                first.reschedule(asyncio.get_running_loop().time())
+            assert result.result().status == "answered"
+            assert stream.closed
+            assert execution.attempts == 2
+            assert execution.transport_retries == 1
+            assert len(attempt_timers) == 2
+
+    asyncio.run(verify())
+
+
 @pytest.mark.parametrize("external", [False, True])
 @pytest.mark.parametrize("backoff", [False, True])
 def test_active_deadline_and_external_cancellation(
@@ -702,7 +976,9 @@ def test_installed_refusal_mapping(
 
     monkeypatch.setattr(anyio, "connect_tcp", connect)
     settings = LLMSettings(_env_file=None)
-    execution = RequestExecutionController(RequestPolicy(), max_attempts=4, sleep=sleep)
+    execution = RequestExecutionController(
+        RequestPolicy(), max_attempts=4, sleep=sleep, jitter=lambda: 1.0
+    )
 
     async def run() -> None:
         async with make_llm_http_client(settings) as client:

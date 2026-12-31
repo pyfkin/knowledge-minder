@@ -99,6 +99,7 @@ def test_missing_document(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize("disappears", [False, True])
+@pytest.mark.usefixtures("synthetic_provider")
 def test_source_projections_and_answer(
     client: TestClient,
     postgres_dsn: str,

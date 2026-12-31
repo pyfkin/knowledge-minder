@@ -7,7 +7,7 @@ import httpx2
 import pytest
 
 from app.adapters.ollama import FEEDBACK, make_llm_http_client
-from app.adapters.request_execution import RequestPolicy
+from app.adapters.request_execution import RequestExecutionController, RequestPolicy
 from app.core.config import LLMSettings
 from app.database import documents
 from app.domain.grounded_answers import (
@@ -16,12 +16,15 @@ from app.domain.grounded_answers import (
     AnswerInputTooLarge,
     DocumentExcerpt,
     PrimarySourceNotFound,
+    ProviderBudgetExceeded,
     ProviderRequestFailed,
     SourceOffer,
     SourceRetrievalFailed,
     ToolPolicyViolation,
 )
 from app.services import grounded_answers as service
+
+pytestmark = pytest.mark.usefixtures("synthetic_provider")
 
 PRIMARY, SECOND, THIRD, ABSENT = (UUID(int=i) for i in range(10, 14))
 QUESTION = "Synthetic private question?"
@@ -111,7 +114,15 @@ class Workflow:
                 "message": {"role": "assistant", **response},
             }
             return httpx2.Response(
-                200, json={"choices": [choice], "usage": {"total_tokens": 12}}
+                200,
+                json={
+                    "choices": [choice],
+                    "usage": {
+                        "prompt_tokens": 2,
+                        "completion_tokens": 10,
+                        "total_tokens": 12,
+                    },
+                },
             )
 
         client = make_llm_http_client(settings, transport=httpx2.MockTransport(handle))
@@ -144,13 +155,29 @@ def flow(monkeypatch: pytest.MonkeyPatch) -> Workflow:
 
 
 @pytest.mark.parametrize("ids", [(), (PRIMARY,), (ABSENT,)])
-def test_direct_generation(flow: Workflow, ids: tuple[UUID, ...]) -> None:
+def test_direct_generation(
+    flow: Workflow, ids: tuple[UUID, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def controller(policy, **options):
+        return RequestExecutionController(policy, **(options | {"output_limit": 3072}))
+
+    # Keep the legacy four-send ordering observable under a sufficient policy.
+    monkeypatch.setattr(service, "RequestExecutionController", controller)
     flow.run(500, {"content": "invalid"}, 503, answer(PRIMARY), ids=ids)
     assert flow.progress == ["preparing", "generating"]
     assert flow.lookups == ([ids] if ABSENT in ids else [])
     assert flow.reads == [(PRIMARY, 1024)]
     assert len(flow.requests) == 4
     assert all("tools" not in request for request in flow.requests)
+
+
+def test_default_budget_can_end_retry_and_repair_before_attempt_capacity(
+    flow: Workflow,
+) -> None:
+    with pytest.raises(ProviderBudgetExceeded, match="output_budget_exhausted"):
+        flow.run(500, {"content": "invalid"}, 503, answer(PRIMARY), ids=())
+    assert [request["max_tokens"] for request in flow.requests] == [768, 768, 758]
+    assert len(flow.responses) == 1
 
 
 def test_missing_primary(flow: Workflow) -> None:
@@ -210,7 +237,8 @@ def test_correlated_retry_and_shared_attempts(
     assert flow.reads == [(PRIMARY, 1024), (SECOND, 512)]
     assert flow.lookups == [(SECOND, THIRD)]
     first, planning, final, retry, last = flow.requests
-    assert first == planning and retry == last
+    assert first == planning
+    assert last == retry | {"max_tokens": 748}
     for request in (final, retry):
         assert request["max_tokens"] == 768
         assert "tools" not in request and "tool_choice" not in request
@@ -225,10 +253,11 @@ def test_correlated_retry_and_shared_attempts(
         "document_id": str(SECOND),
         "text": flow.texts[SECOND],
     }
-    assert retry["messages"][1:] == final["messages"][1:]
-    assert (
-        retry["messages"][0]["content"]
-        == system["content"] + "\n" + FEEDBACK["invalid_citations"]
+    assert retry["messages"][0] == system
+    assert retry["messages"][2:] == final["messages"][2:]
+    assert json.loads(retry["messages"][1]["content"]) == (
+        json.loads(user["content"])
+        | {"validation_feedback": FEEDBACK["invalid_citations"]}
     )
     for private in (QUESTION, CALL_ID, ARGS, *flow.texts.values(), flow.titles[SECOND]):
         assert private not in caplog.text
@@ -255,7 +284,12 @@ def test_error_continuation(flow: Workflow, name: str, args: str, code: str) -> 
     )
     assert flow.lookups == [(SECOND,)]
     _, final, retry = flow.requests
-    assert final["messages"][1:] == retry["messages"][1:]
+    assert final["messages"][0] == retry["messages"][0]
+    assert final["messages"][2:] == retry["messages"][2:]
+    assert json.loads(retry["messages"][1]["content"]) == (
+        json.loads(final["messages"][1]["content"])
+        | {"validation_feedback": FEEDBACK["invalid_citations"]}
+    )
     _, _, assistant, tool = final["messages"]
     assert assistant == {"role": "assistant", **proposal}
     assert tool["tool_call_id"] == CALL_ID and json.loads(tool["content"]) == {
@@ -286,7 +320,10 @@ def test_largest_retry_exact_fit_with_escaping(flow: Workflow) -> None:
             json.loads(request["messages"][1]["content"])["excerpts"][0]["text"]
             == "界" * 341
         )
-    assert retry["messages"][0]["content"].endswith(max(FEEDBACK.values(), key=len))
+    assert retry["messages"][0] == final["messages"][0]
+    assert json.loads(retry["messages"][1]["content"])["validation_feedback"] == max(
+        FEEDBACK.values(), key=len
+    )
     selected = json.loads(retry["messages"][-1]["content"])["text"]
     assert (
         flow.texts[SECOND].startswith(selected)

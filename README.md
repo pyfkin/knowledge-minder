@@ -146,13 +146,13 @@ Ollama for planning and final generation. It sends SSE progress and a validated
 terminal result to the HTTP client. Application startup, health, and document
 operations require no provider configuration.
 
-The current verified target is Ollama 0.40.22 at `http://127.0.0.1:11434/v1` with
+The historical KM-011 V1 schema compatibility run used Ollama 0.40.22 at `http://127.0.0.1:11434/v1` with
 `qwen3:4b-instruct` (KM-010 model ID `0edcdef34593`). The
 [environment template](.env.example) lists the optional settings. Process
 environment values take precedence over the repository-root dotenv file. For
 local answer requests, start PostgreSQL, apply migrations, make the configured
 model available on local Ollama, and start the backend on loopback. Local Ollama
-uses an empty `LLM_API_KEY` by default.
+uses an empty `LLM_API_KEY` by default. Configure positive request input and rolling input/output token budgets before sending answer requests. Set `TRACE_LOCAL_NO_BILLING=true` when the configured local routes incur USD 0 in external API charges.
 Use controlled local deployment and synthetic data. Keep
 `PYDANTIC_SETTINGS_DEBUG` disabled and the `httpx2` and `httpcore2` logging
 levels at WARNING or higher. External disclosure requires separate authorization.
@@ -289,6 +289,71 @@ The embedding owner resolves `EMBEDDING_BASE_URL` lazily (environment before roo
 
 Keep `qwen3-embedding:0.6b-q8_0` at the [approved digest](context/specs/09-retrieval-contracts-and-postgresql-foundation.md#embedding-identity-and-input) and Q8_0. Each batch checks the local tag before sending inputs. Stop indexing and serving during model changes since POST cannot attest the digest. Provide enough runtime context for complete inputs (4,096 tokens recommended). Truncation is disabled. Maximum batches, production resource use and end-to-end performance remain unverified. Verify runtime compatibility before updates. Changes to model identity, formatting, chunking or normalization require a new profile and reindex. Changing dimensions also requires a forward migration.
 
+### Answer and incident-triage telemetry
+
+The HTTP backend assigns an `X-Trace-Id` to application-handled responses,
+including answer SSE streams. Answer and incident-triage workflows emit bounded JSONL spans to
+stderr. A slow or unavailable sink can lose records while requests continue.
+The CLI result remains on stdout. The authenticated loopback MCP tool path
+carries trace and parent span IDs for correlation. These IDs grant no access.
+
+| Environment setting | Default | Purpose |
+|---|---|---|
+| `TRACE_TENANT_ID` | `local` | Operator-assigned scope label for the controlled deployment. Use the same label for HTTP, CLI, and MCP. |
+| `TRACE_CONTENT_ENABLED` | `false` | Allow a bounded, redacted preview of the model-bound question or goal. Enable only for controlled runs. |
+| `TRACE_LOCAL_NO_BILLING` | `false` | Assert that the configured local routes incur no external API charges. Set only when the deployment establishes that property. |
+
+Use the deployment with authorized local callers. The label provides neither
+HTTP authentication nor document access control. Trace usage reflects reported
+physical generation attempts, with unavailable measurements left explicit.
+Measure workflow P95 from a stated sample of completed traces and report
+observed record loss. SSE progress does not measure model time to first token.
+An external API cost of zero excludes machine and operating costs.
+
+Recognized sensitive text is filtered from model-bound copies. For an
+interactive hybrid search, both channels receive the same query after
+sensitive spans are removed. A search that relies on a removed literal can
+return less evidence. Stored documents and the index are unchanged.
+
+### Provider resilience and admission
+
+The answer and incident-triage workflows share a monotonic work deadline
+across their respective provider calls. Chat attempts have their own active
+timeout and a shared, bounded transient retry allowance with jitter. A
+timed-out attempt can be retried after its local exchange has closed safely.
+An uncertain usage field keeps its reservation, since local cleanup cannot
+confirm when inference stopped. The Agent never replays an MCP execution
+after a timeout or lost response.
+
+| Environment setting | Default | Purpose |
+|---|---|---|
+| `LLM_ATTEMPT_TIMEOUT_SECONDS` | `75` | Whole-exchange chat timeout under the remaining workflow deadline. |
+| `LLM_FALLBACK_ENABLED` | `false` | Opt into the same-origin secondary model for the supported V2 and Agent model pairs. V1 keeps its existing safe terminal behavior. |
+| `LLM_MODEL_REVISION` | unset | Operator-controlled identity for the configured model. V2 cache eligibility requires it. Change it when replacing a model behind the same tag. |
+| `BUDGET_MAX_INPUT_TOKENS` | `0` | Cumulative per-workflow input budget. Admission uses an estimate and settlement uses attributable provider usage. |
+| `BUDGET_ROLLING_INPUT_TOKENS`, `BUDGET_ROLLING_OUTPUT_TOKENS` | `0` | Chat token limits across the owning session's rolling window. |
+| `BUDGET_MAX_REQUEST_COST_NANOUSD`, `BUDGET_ROLLING_COST_NANOUSD` | `0` | External API cost ceilings in billionths of a US dollar. |
+
+The provisional rolling window is 60 minutes. V1 and V2 share a session
+within one HTTP process. Each CLI invocation owns its own session. Restarts
+and additional processes start independent allowances. The currently
+supported cost policy admits only explicitly unbilled local routes. Set
+`TRACE_LOCAL_NO_BILLING` only when that property holds, including at the MCP
+server's embedding boundary. The USD limit excludes local operating costs.
+
+Configure positive input and rolling token allowances to admit chat. Before
+each send, Knowledge Minder reserves `ceil(outgoing JSON UTF-8 bytes / 3) + 128`
+input tokens. The estimate includes messages, history, tools and response
+schema, with a fixed margin for provider formatting. A valid provider count
+replaces the estimate in either direction. A missing or uncertain count keeps
+the reservation. A single send can exceed its estimated input reservation,
+leaving too little budget for another send. The estimate gives no
+context-window or truncation guarantee. Generation spans expose numeric
+estimated input, reported input and their difference for calibration. Offline
+verification uses mock provider responses and explicit billing policy. The
+supported model pairs, provisional limits and acceptance boundaries are defined in the
+[KM-031 specification](context/specs/24-resilience-budgets-and-cache.md).
+
 ### Grounded RAG answers over SSE
 
 `POST /api/v2/answers` accepts JSON with `question`, `service_name`, and one
@@ -308,6 +373,13 @@ Chunk IDs refer to the retrieval snapshot and may change on index replacement.
 EOF without a complete `final` or `error` event is incomplete. See the
 [v2 contract](context/specs/12-grounded-rag-answers-and-sse.md) for request
 bounds, event framing, and failure semantics.
+
+An eligible exact cache hit runs current authorization and retrieval and
+goes from `retrieving` to `final` without `generating`. The process-local
+cache retains validated results for up to 60 seconds. Hits are scoped to
+the current authorization, question, ordered evidence and generation
+identity. Sensitive or redacted, repaired, and fallback outputs are excluded.
+SSE responses retain `Cache-Control: no-store`.
 
 ### Index existing documents
 
@@ -568,7 +640,7 @@ Both document allowlists must be subsets of `RAG_ALLOWED_DOCUMENT_IDS`. Set the 
 
 ## Local incident triage
 
-Start the [local MCP server](#local-mcp-server) and Ollama separately. From `backend/`, run the CLI with the existing environment. Set `MCP_BEARER_TOKEN` to the server's local credential and set `MCP_PORT` when the server uses a port other than `8001`. The CLI reads `LLM_BASE_URL` (default `http://127.0.0.1:11434/v1`), `LLM_MODEL`, and the optional `LLM_API_KEY` from the process environment. Supply credentials through the environment and use synthetic incident data for local verification.
+Start the [local MCP server](#local-mcp-server) and Ollama separately. From `backend/`, run the CLI with the existing environment. Set `MCP_BEARER_TOKEN` to the server's local credential and set `MCP_PORT` when the server uses a port other than `8001`. The CLI reads `LLM_BASE_URL` (default `http://127.0.0.1:11434/v1`), `LLM_MODEL`, and the optional `LLM_API_KEY` from the process environment. Supply credentials through the environment and use synthetic incident data for local verification. Configure positive `BUDGET_MAX_INPUT_TOKENS`, `BUDGET_ROLLING_INPUT_TOKENS`, and `BUDGET_ROLLING_OUTPUT_TOKENS` for the CLI. For routes verified to incur USD 0 in external API charges, set `TRACE_LOCAL_NO_BILLING=true` on the relevant processes, including MCP embedding.
 
 ```powershell
 'Investigate the synthetic incident and draft a supported update for review.' | .\.venv\Scripts\python.exe -m app.incident_triage
@@ -577,3 +649,7 @@ Start the [local MCP server](#local-mcp-server) and Ollama separately. From `bac
 The CLI reads one UTF-8 goal up to 384 bytes and prints one JSON result with a terminal reason and safe step evidence. Exit code `0` means the workflow completed or paused at `awaiting_approval`. That pause returns a draft for review. It does not dispatch a ticket update or establish that the draft is grounded in the evidence. Other classified outcomes exit `1`. Ctrl+C exits `130` after local cleanup. The offline verifier exercises the pinned SDK and the local workflow with fake provider and retrieval inputs. [KM-023 contract](context/specs/16-agent-integration-and-mcp-client.md)
 
 The [HW7 release record](docs/verification/hw7-release.md) records the verified implementation candidate, the live MCP/RAG demonstration and the remaining submission gates.
+
+## Homework 9 release verification
+
+The [HW9 release record](docs/verification/hw9-release.md) maps the mentor requirements to Windows offline and sanitized live evidence. The live records show guardrail interception, a linked Agent and MCP workflow, pre-generation budget denial, and breaker opening with real secondary generation. The record includes the failed live recovery, incomplete exact-cache exercise, and remaining delivery checks. Hosted Linux `make check` is **NOT RUN**.

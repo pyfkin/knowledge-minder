@@ -14,6 +14,8 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 from starlette.types import Message, Receive, Scope, Send
 
+from app.adapters.admission import ProviderSession
+from app.core.telemetry import current_span
 from app.domain import grounded_answers as domain
 from app.schemas.answers import (
     AnswerError,
@@ -29,6 +31,7 @@ from app.schemas.answers import (
 from app.services import grounded_answers as service
 from app.services import rag_answers as rag_service
 from app.services.grounded_answers import Progress, ProgressCallback
+from app.services.rag_cache import ExactRagCache, RagCacheAccess
 
 logger = logging.getLogger(__name__)
 SEND_TIMEOUT = 5.0
@@ -108,12 +111,12 @@ def frame(event: str, payload: BaseModel) -> bytes:
 class AnswerStream(Response):
     media_type = "text/event-stream"
 
-    def __init__(self) -> None:
+    def __init__(self, *, session: ProviderSession | None = None) -> None:
         super().__init__(
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
         )
         del self.headers["content-length"]
-        self.control = service.AnswerControl(self._watch_deadline)
+        self.control = service.AnswerControl(self._watch_deadline, session=session)
         self.expired: asyncio.Future[float] = asyncio.get_running_loop().create_future()
         self.work_finished: asyncio.Future[None] = (
             asyncio.get_running_loop().create_future()
@@ -125,6 +128,9 @@ class AnswerStream(Response):
 
     async def _result(self, progress: ProgressCallback) -> BaseModel:
         raise NotImplementedError
+
+    def _final_delivered(self) -> None:
+        pass
 
     def _watch_deadline(self, deadline: float) -> None:
         def expire() -> None:
@@ -194,14 +200,33 @@ class AnswerStream(Response):
                     "headers": self.raw_headers,
                 },
             )
+            final = False
             try:
-                body = frame("final", await self._result(progress))
+                if not isinstance(self.control.session, ProviderSession):
+                    raise domain.AnswerConfigurationInvalid(
+                        "provider_session_unavailable"
+                    )
+                result = await self._result(progress)
+                abstained = (
+                    isinstance(result, FinalAnswer)
+                    and result.status == "insufficient_evidence"
+                ) or (
+                    isinstance(result, RagFinalAnswer) and result.insufficient_evidence
+                )
+                outcome = "abstention" if abstained else "success"
+                body = frame("final", result)
+                final = True
             except DeliveryStopped:
                 raise
             except Exception as exc:  # noqa: BLE001 - Only public codes may cross this boundary.
                 if self.closed:
                     return
                 code = ERRORS.get(type(exc), "internal_error")
+                outcome = {
+                    "deadline_exceeded": "timeout",
+                    "invalid_input": "rejected",
+                    "tool_policy_violation": "rejected",
+                }.get(code, "failed")
                 if code == "internal_error":
                     logger.error("answer_workflow_failed")
                 body = frame("error", AnswerError(code=code))
@@ -218,6 +243,11 @@ class AnswerStream(Response):
                 {"type": "http.response.body", "body": body, "more_body": False},
                 terminal=True,
             )
+            if final:
+                self._final_delivered()
+            root = current_span()
+            if root is not None:
+                root.status = outcome
         except DeliveryStopped:
             return
 
@@ -287,8 +317,10 @@ class AnswerStream(Response):
 
 
 class AnswerResponse(AnswerStream):
-    def __init__(self, request: AnswerRequest):
-        super().__init__()
+    def __init__(
+        self, request: AnswerRequest, *, session: ProviderSession | None = None
+    ) -> None:
+        super().__init__(session=session)
         self.question = request.question
         self.primary = UUID(request.primary_document_id)
         self.additional = tuple(map(UUID, request.additional_document_ids))
@@ -305,11 +337,18 @@ class AnswerResponse(AnswerStream):
 
 
 class RagAnswerResponse(AnswerStream):
-    def __init__(self, request: RagAnswerRequest):
-        super().__init__()
+    def __init__(
+        self,
+        request: RagAnswerRequest,
+        *,
+        session: ProviderSession | None = None,
+        cache: ExactRagCache | None = None,
+    ) -> None:
+        super().__init__(session=session)
         self.question = request.question
         self.service_name = request.service_name
         self.document_ids = tuple(map(UUID, request.document_ids))
+        self.cache_access = RagCacheAccess(cache) if cache is not None else None
 
     async def _result(self, progress: ProgressCallback) -> RagFinalAnswer:
         result = await rag_service.answer_question(
@@ -318,8 +357,17 @@ class RagAnswerResponse(AnswerStream):
             document_ids=self.document_ids,
             on_progress=progress,
             control=self.control,
+            cache_access=self.cache_access,
         )
         return RagFinalAnswer.model_validate(result, from_attributes=True)
+
+    def _final_delivered(self) -> None:
+        if self.cache_access is None:
+            return
+        if self.cache_access.pending is not None:
+            self.cache_access.cache.insert(*self.cache_access.pending)
+        if self.cache_access.hit and (root := current_span()) is not None:
+            root.cache_hits = 1
 
 
 def failure(detail: str) -> dict[str, Any]:
@@ -374,7 +422,7 @@ HTTP_FAILURES: dict[int | str, dict[str, Any]] = {
         **HTTP_FAILURES,
     },
 )
-async def answer(request: AnswerRequest) -> AnswerResponse:
+async def answer(request: AnswerRequest, http_request: Request) -> AnswerResponse:
     """Stream a grounded answer using a streaming POST client such as Fetch.
 
     Send application/json up to 8192 raw bytes. Each UTF-8 frame has an event
@@ -389,7 +437,9 @@ async def answer(request: AnswerRequest) -> AnswerResponse:
 
     Error codes include primary_source_not_found, invalid_input, input_too_large, source_retrieval_failed, service_unavailable, provider_failed, provider_budget_exceeded, provider_protocol_error, deadline_exceeded, answer_refused, answer_truncated, tool_policy_violation, answer_validation_failed, internal_error.
     """
-    return AnswerResponse(request)
+    return AnswerResponse(
+        request, session=getattr(http_request.app.state, "provider_session", None)
+    )
 
 
 @router.post(
@@ -417,11 +467,14 @@ async def answer(request: AnswerRequest) -> AnswerResponse:
         **HTTP_FAILURES,
     },
 )
-async def rag_answer(request: RagAnswerRequest) -> RagAnswerResponse:
+async def rag_answer(
+    request: RagAnswerRequest, http_request: Request
+) -> RagAnswerResponse:
     """Stream a chunk-grounded answer using a streaming POST client such as Fetch.
 
     Send application/json up to 8192 raw bytes. Progress occurs once in order:
-    preparing, retrieving, generating. Empty retrieval omits generating.
+    preparing, retrieving, generating. Empty retrieval and exact cache hits omit
+    generating. The internal result cache does not change Cache-Control: no-store.
     Each frame has an event line, one compact JSON data line and a blank line.
     A final event contains answer, citations (chunk_id/document_id UUID pairs),
     insufficient_evidence (boolean), reasoning and missing_information (string array).
@@ -434,4 +487,9 @@ async def rag_answer(request: RagAnswerRequest) -> RagAnswerResponse:
     provider_protocol_error, deadline_exceeded, answer_refused, answer_truncated,
     tool_policy_violation, answer_validation_failed and internal_error.
     """
-    return RagAnswerResponse(request)
+    state = http_request.app.state
+    return RagAnswerResponse(
+        request,
+        session=getattr(state, "provider_session", None),
+        cache=getattr(state, "rag_cache", None),
+    )

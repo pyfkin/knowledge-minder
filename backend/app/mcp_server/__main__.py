@@ -4,9 +4,15 @@ from collections.abc import Callable
 import httpx2
 import uvicorn
 
+from app.adapters.admission import production_session
 from app.adapters.embeddings import OllamaEmbeddingAdapter, make_embedding_http_client
 from app.adapters.request_execution import RequestExecutionController, RequestPolicy
-from app.core.config import load_embedding_settings, load_mcp_configuration
+from app.core.config import (
+    load_embedding_settings,
+    load_mcp_configuration,
+    load_trace_settings,
+)
+from app.core.telemetry import Telemetry, is_local_endpoint
 from app.database.retrieval import CandidateReader, RunbookReader
 from app.domain.grounded_answers import AnswerConfigurationInvalid
 from app.domain.retrieval import RetrievedChunk, SearchQuery
@@ -29,6 +35,9 @@ class _IncidentRetriever:
 
         async def run() -> tuple[RetrievedChunk, ...]:
             settings = load_embedding_settings()
+            production_session(load_trace_settings()).require_local(
+                is_local_endpoint(settings.base_url)
+            )
             async with _owned_client(
                 make_embedding_http_client(settings)
                 if self._transport is None
@@ -50,22 +59,29 @@ def main() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
     try:
         config = load_mcp_configuration()
+        trace_settings = load_trace_settings()
     except AnswerConfigurationInvalid:
         raise SystemExit("invalid_mcp_configuration") from None
-    app = create_app(
-        config, McpTools(config, _IncidentRetriever(), RunbookReader().read)
-    )
-    uvicorn.run(
-        app,
-        host=HOST,
-        port=config.port,
-        proxy_headers=False,
-        access_log=False,
-        log_level="info",
-        lifespan="on",
-        timeout_graceful_shutdown=35,
-        ws="none",
-    )
+    telemetry = Telemetry(trace_settings)
+    try:
+        app = create_app(
+            config,
+            McpTools(config, _IncidentRetriever(), RunbookReader().read),
+            telemetry=telemetry,
+        )
+        uvicorn.run(
+            app,
+            host=HOST,
+            port=config.port,
+            proxy_headers=False,
+            access_log=False,
+            log_level="info",
+            lifespan="on",
+            timeout_graceful_shutdown=35,
+            ws="none",
+        )
+    finally:
+        telemetry.close()
 
 
 if __name__ == "__main__":

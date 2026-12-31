@@ -8,7 +8,11 @@ from pydantic import ValidationError
 from app.core.config import McpConfiguration
 from app.database.retrieval import Candidates
 from app.domain.agent import MAX_OBSERVATION_BYTES, JsonObject, ToolError, ToolResult
-from app.domain.grounded_answers import GroundedAnswerError, SourceRetrievalFailed
+from app.domain.grounded_answers import (
+    AnswerInputInvalid,
+    GroundedAnswerError,
+    SourceRetrievalFailed,
+)
 from app.domain.retrieval import RetrievedChunk, RetrieverPort
 from app.mcp_server.contracts import (
     INPUT_MODELS,
@@ -105,6 +109,8 @@ class McpTools:
                     ToolError.UNAVAILABLE, tool=name, reason="approval_required"
                 )
             return await self._runbook(incident)
+        except AnswerInputInvalid:
+            return failure(ToolError.INVALID_ARGUMENTS, tool=name)
         except GroundedAnswerError:
             return failure(ToolError.UNAVAILABLE, tool=name)
 

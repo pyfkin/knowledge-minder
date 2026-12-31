@@ -15,6 +15,7 @@ from test_rag_answers import completion as rag_completion
 from test_retrieval import OK, TAGS
 
 from app import incident_triage
+from app.adapters.ollama import RAG_FEEDBACK
 from app.adapters.request_execution import RequestExecutionController, RequestPolicy
 from app.core.config import EmbeddingSettings, LLMSettings
 from app.database.retrieval import ChunkCandidate
@@ -55,6 +56,8 @@ from eval_checks import (
     resolve,
 )
 from eval_dataset import AGENT_SCOPES, load_dataset
+
+pytestmark = pytest.mark.usefixtures("synthetic_provider")
 
 settings = triage.settings
 
@@ -542,7 +545,13 @@ def test_empty_retrieval_and_zero_sends(monkeypatch):
 
 def test_validation_and_transport_retry_correlation(monkeypatch):
     r, _answer, wire = asyncio.run(_rag_run(monkeypatch, invalid=1, retry=True))
-    assert r.attempts == 5 and r.retries == 1 and wire == [wire[0]] * 3
+    assert r.attempts == 5 and r.retries == 1
+    initial, retried, repaired = wire
+    assert "validation_feedback" not in initial
+    assert retried == initial
+    assert repaired == initial | {
+        "validation_feedback": RAG_FEEDBACK["invalid_invariants"],
+    }
     assert [(v.ordinal, v.classification, v.usage.prompt) for v in r.validations] == [
         (2, "invalid_invariants", 20),
         (3, "accepted", 30),
